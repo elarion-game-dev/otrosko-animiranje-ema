@@ -2,6 +2,7 @@
 // Feeds hostile values into every kind of setting and asserts nothing unsafe reaches the output.
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -10,9 +11,11 @@ import { markdown } from '../src/markdown.mjs';
 import { resolveProvider } from '../src/providers.mjs';
 import { renderPage, renderSite, typo } from '../src/render.mjs';
 import { DEFAULT_SETTINGS, isSample, missingTranslations, normalizeSettings, placeholders, samplePhotosInUse, setupChecklist, TERMS_DRAFT } from '../src/settings.mjs';
-import { contrast, contrastReport, PRESET_GROUPS, PRESETS, themeColors, themeCss } from '../src/themes.mjs';
+import { contrast, contrastReport, CORE_CYRILLIC, CORE_LATIN, FONTS, HAND_FONT, parseRanges, preloadFonts, PRESET_GROUPS, PRESETS, themeColors, themeCss } from '../src/themes.mjs';
+import { inlineStyles } from './build.mjs';
 import { ICON_SIZES, iconPng } from './icon-png.mjs';
-import { findRenditions, imageWidth } from './images.mjs';
+import { findRenditions, imageSize } from './images.mjs';
+import { minifyCss, minifyJs } from './minify.mjs';
 import { basePath, i18nFields, LANGS, phoneDigits, renditionPath, renditionWidths, safeAssetPath, safeUrl, toCyrillic } from '../src/util.mjs';
 
 let passed = 0;
@@ -486,13 +489,13 @@ await test('Theme CSS carries the fonts from the base path and the derived colou
 await test('Decorations can be switched off', () => {
   const on = site(DEFAULT_SETTINGS)['index.html'];
   assert.ok(on.includes('class="garland"') && on.includes('class="hero confetti"') && on.includes('data-edges="scallop"') && on.includes('data-motion="on"'));
-  assert.ok(on.includes('<filter id="boil-soft"'), 'the line boil filter is on the home page');
-  assert.ok(!site(DEFAULT_SETTINGS)['zasebnost/index.html'].includes('id="boil"'), 'and only there');
+  assert.ok(on.includes('<filter id="boil-1"') && on.includes('<filter id="boil-3"'), 'the line boil filter is on the home page');
+  assert.ok(!site(DEFAULT_SETTINGS)['zasebnost/index.html'].includes('id="boil-'), 'and only there');
   const s = structuredClone(DEFAULT_SETTINGS);
   s.theme = { ...s.theme, garland: false, confetti: false, scallops: false, animations: false };
   const off = site(s)['index.html'];
   assert.ok(!off.includes('class="garland"') && !off.includes(' confetti"') && off.includes('data-edges="plain"') && off.includes('data-motion="off"'));
-  assert.ok(!off.includes('id="boil"'), 'no line boil when animations are off');
+  assert.ok(!off.includes('id="boil-'), 'no line boil when animations are off');
 });
 
 await test('Click-to-edit markers only in the preview', () => {
@@ -564,15 +567,15 @@ await test('Serbian: Cyrillic on the page, Latin where it belongs', () => {
   assert.ok(sr.includes('Otroško animiranje Ema'), 'the site name stays in Latin');
   assert.ok(!/>[^<]*(Proverite|Rođendan|zabav)[^<]*</.test(sr), 'no Latin Serbian text left on the page');
   assert.ok(files['sr/privatnost/index.html'].includes('Ваша права'));
-  assert.match(sr, /<link rel="preload" href="[^"]+prata-cyrillic-400-normal\.woff2"/, 'the Serbian page preloads the Cyrillic heading font');
-  assert.match(files['hr/index.html'], /<link rel="preload" href="[^"]+dm-serif-display-latin-400-normal\.woff2"/);
+  assert.match(sr, /<link rel="preload" href="[^"]+prata-core-cyrillic-400-normal\.woff2"/, 'the Serbian page preloads the Cyrillic heading font');
+  assert.match(files['hr/index.html'], /<link rel="preload" href="[^"]+dm-serif-display-core-400-normal\.woff2"/);
   // An untranslated Serbian text shows the Croatian one, in Cyrillic.
   const s = structuredClone(DEFAULT_SETTINGS);
   s.hero.text.sr = '';
   assert.ok(site(s)['sr/index.html'].includes('програм за сву дјецу'));
   // Cyrillic font files only for Cyrillic letters, so other pages never download them.
   const css = themeCss(normalizeSettings(DEFAULT_SETTINGS).theme);
-  assert.match(css, /src: url\('\/assets\/fonts\/prata-cyrillic-400-normal\.woff2'\) format\('woff2'\);\n  unicode-range: U\+0301,U\+0400-045F/);
+  assert.match(css, /src: url\('\/assets\/fonts\/prata-core-cyrillic-400-normal\.woff2'\) format\('woff2'\);\n  unicode-range: U\+0402,/);
 });
 
 await test('Settings from before Croatian and Serbian were split move to Croatian', () => {
@@ -631,15 +634,15 @@ await test('Form messages keep the number for the browser to fill in', () => {
 
 await test('Photos come in sizes that fit their frames; the lightbox still opens the full photo', async () => {
   assert.equal(renditionPath('/assets/uploads/a-k3j.webp', 480), '/assets/uploads/a-k3j-480w.webp');
-  assert.deepEqual(renditionWidths(1800), [320, 480, 800]);
-  assert.deepEqual(renditionWidths(900), [320, 480], 'no copy within 15% of the photo itself');
-  assert.deepEqual(renditionWidths(360), []);
+  assert.deepEqual(renditionWidths(1800), [128, 320, 480, 640, 800]);
+  assert.deepEqual(renditionWidths(900), [128, 320, 480, 640], 'no copy within 15% of the photo itself');
+  assert.deepEqual(renditionWidths(140), []);
 
   const sample = (file) => readFile(new URL(`../public/assets/img/sample/${file}`, import.meta.url));
-  assert.equal(imageWidth(await sample('hero-party.webp')), 600);
-  assert.equal(imageWidth(await sample('share.jpg')), 1200);
-  assert.equal(imageWidth(iconPng(DEFAULT_SETTINGS.theme.colors, 180)), 180);
-  assert.equal(imageWidth(Buffer.from('not an image, only some text that is long enough')), 0);
+  assert.deepEqual(imageSize(await sample('hero-party.webp')), [600, 750]);
+  assert.deepEqual(imageSize(await sample('share.jpg')), [1200, 630]);
+  assert.deepEqual(imageSize(iconPng(DEFAULT_SETTINGS.theme.colors, 180)), [180, 180]);
+  assert.deepEqual(imageSize(Buffer.from('not an image, only some text that is long enough')), [0, 0]);
 
   // The build finds the copies next to a photo: smallest first, the photo itself last.
   const dir = await mkdtemp(path.join(tmpdir(), 'renditions-'));
@@ -648,7 +651,7 @@ await test('Photos come in sizes that fit their frames; the lightbox still opens
     await writeFile(path.join(dir, 'assets', 'uploads', 'a.webp'), await sample('gallery-cake.webp'));
     await writeFile(path.join(dir, 'assets', 'uploads', 'a-480w.webp'), await sample('gallery-cake-480w.webp'));
     await writeFile(path.join(dir, 'assets', 'uploads', 'b.webp'), await sample('gallery-cake.webp'));
-    assert.deepEqual(await findRenditions(dir), { '/assets/uploads/a.webp': [['/assets/uploads/a-480w.webp', 480], ['/assets/uploads/a.webp', 900]] });
+    assert.deepEqual(await findRenditions(dir), { '/assets/uploads/a.webp': [['/assets/uploads/a-480w.webp', 480], ['/assets/uploads/a.webp', 900, 900]] });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -657,7 +660,7 @@ await test('Photos come in sizes that fit their frames; the lightbox still opens
   const photos = [...new Set(samplePhotosInUse(normalizeSettings(DEFAULT_SETTINGS)))].filter((p) => p.endsWith('.webp'));
   assert.ok(photos.length >= 7);
   for (const p of photos) {
-    const width = imageWidth(await readFile(new URL(`../public${p}`, import.meta.url)));
+    const [width] = imageSize(await readFile(new URL(`../public${p}`, import.meta.url)));
     for (const w of renditionWidths(width)) await access(new URL(`../public${renditionPath(p, w)}`, import.meta.url));
   }
 
@@ -667,12 +670,15 @@ await test('Photos come in sizes that fit their frames; the lightbox still opens
   const html = renderSite(normalizeSettings(s), { version: 'v', images })['index.html'];
   const u = `${BASE}/assets/uploads`;
   assert.ok(html.includes(`<a class="polaroid" href="${u}/a.webp"`), 'the lightbox opens the full photo');
-  assert.ok(html.includes(`<img src="${u}/a.webp" alt="Torta" srcset="${u}/a-480w.webp 480w, ${u}/a.webp 900w" sizes="(max-width: 47.5em) calc(58vw - 20px), 200px" loading="lazy"`));
+  assert.ok(html.includes(`<img src="${u}/a.webp" alt="Torta" srcset="${u}/a-480w.webp 480w, ${u}/a.webp 900w" sizes="(max-width: 47.5em) and (min-resolution: 2.5dppx) calc(44vw - 16px), (max-width: 47.5em) calc(58vw - 20px), 200px" loading="lazy"`));
   assert.ok(!site(s)['index.html'].includes('srcset='), 'a photo without copies is a plain <img>');
-  // Photos on the first screen load right away, without jumping ahead of the styles and fonts.
+  // A wide photo is cut to the square frame, so it is drawn wider than the frame and needs more pixels.
+  const wide = { '/assets/uploads/a.webp': [['/assets/uploads/a-480w.webp', 480], ['/assets/uploads/a.webp', 1500, 1000]] };
+  assert.ok(renderSite(normalizeSettings(s), { version: 'v', images: wide })['index.html'].includes('(max-width: 47.5em) calc(1.50 * (58vw - 20px)), calc(1.50 * (200px))"'));
+  // Photos on the first screen load right away, the big one first.
   const hero = html.match(/<section class="hero[\s\S]*?<\/section>/)[0];
-  assert.match(hero, /<img [^>]*decoding="async">/);
-  assert.doesNotMatch(hero, /loading="lazy"|fetchpriority/);
+  assert.match(hero, /<img [^>]*fetchpriority="high" decoding="async">/);
+  assert.doesNotMatch(hero, /loading="lazy"/);
 });
 
 // The editor and the page script only run in the browser, so nothing else would notice a module that fails to
@@ -834,6 +840,76 @@ await test('content/site.json renders', async () => {
   const committed = normalizeSettings(JSON.parse(await readFile(new URL('../content/site.json', import.meta.url), 'utf8')));
   const files = renderSite(committed, { version: 'v' });
   assert.ok(files['index.html'].includes('<h1'));
+});
+
+// --- speed -----------------------------------------------------------------------------------
+
+await test('The small core fonts cover every text of the site, and the full files the rest', async () => {
+  const inRanges = (text) => {
+    const ranges = parseRanges(text);
+    return (code) => ranges.some(([from, to]) => code >= from && code <= to);
+  };
+  const latin = inRanges(CORE_LATIN);
+  const cyrillic = inRanges(CORE_CYRILLIC);
+  // Only the wording that ships with the site must fit. The live content is not checked here: these tests run before
+  // every publish, and an ö in a name must never stop one (the full files are there for it).
+  const missing = new Set();
+  for (const [file, html] of Object.entries(site(DEFAULT_SETTINGS))) {
+    if (!file.endsWith('.html')) continue;
+    const text = decode(html.replace(/<(script|svg|style)\b[^]*?<\/\1>|<[^>]+>/g, ' ')).replace(/\s/g, ' ');
+    for (const c of text) if (!latin(c.codePointAt(0)) && !cyrillic(c.codePointAt(0))) missing.add(c);
+  }
+  assert.deepEqual([...missing], [], 'characters outside the core fonts');
+  // Every character is in exactly one Latin or Cyrillic file of a font, and none got lost between core and full.
+  const css = themeCss(normalizeSettings(DEFAULT_SETTINGS).theme);
+  const faces = [...css.matchAll(/font-family: '([^']+)';\n  font-style: (\w+);[^}]*?unicode-range: ([^;]+);/g)].map(([, family, style, range]) => ({ key: `${family} ${style}`, has: inRanges(range) }));
+  for (const char of ['A', 'č', 'Đ', '€', '„', 'ü', 'ő', 'ß', 'Ж', 'щ']) {
+    for (const key of ['DM Serif Display normal', 'DM Serif Display italic', 'Nunito Sans Variable normal', 'Caveat normal']) {
+      assert.equal(faces.filter((f) => f.key === key && f.has(char.codePointAt(0))).length, 1, `${char} in ${key}`);
+    }
+  }
+  assert.ok((await readFile(new URL('../public/assets/js/site.js', import.meta.url), 'utf8')).includes(`fonts.load('700 1em ${FONTS[HAND_FONT].family}'`), 'site.js loads the handwriting font by its name');
+  for (const font of Object.values(FONTS)) for (const face of font.faces) for (const key of ['latin', 'ext', 'cyr', 'core', 'coreCyr']) if (face[key]) await access(new URL(`../public/assets/fonts/${face[key]}`, import.meta.url));
+});
+
+await test('Each language preloads only the fonts its first screen needs', () => {
+  const theme = normalizeSettings(DEFAULT_SETTINGS).theme;
+  assert.deepEqual(preloadFonts(theme, 'sl'), ['dm-serif-display-core-400-normal.woff2', 'nunito-sans-core-wght-normal.woff2']);
+  assert.deepEqual(preloadFonts(theme, 'sr'), ['prata-core-cyrillic-400-normal.woff2', 'nunito-sans-core-cyrillic-wght-normal.woff2', 'nunito-sans-core-wght-normal.woff2']);
+  assert.deepEqual(preloadFonts({ headingFont: 'system', bodyFont: 'system' }, 'sl'), []);
+  assert.deepEqual(preloadFonts({ headingFont: 'nunito', bodyFont: 'nunito' }, 'en'), ['nunito-latin-wght-normal.woff2'], 'one font for both is loaded once');
+  assert.match(themeCss(theme), /--font-lang: 'Lang Name', 'Nunito Sans Variable'/);
+  assert.ok(!themeCss({ ...theme, bodyFont: 'nunito' }).includes('Lang Name'), 'other body fonts have no such file');
+});
+
+await test('The build minifies without changing meaning', () => {
+  const css = (from, to) => assert.equal(minifyCss(from), `${to}\n`);
+  css('a { width: calc(1px + 2px * (3 - 1)); }', 'a{width:calc(1px + 2px * (3 - 1))}');
+  css('a :hover, a > b { color: red; }', 'a :hover,a > b{color:red}');
+  css('a { --x: ; --y: 1; }', 'a{--x: ;--y:1}');
+  css('a { background: url("data:image/svg+xml,%3Csvg a=\'1\'; b, c /* x */ {}") center / 16px; }', 'a{background:url("data:image/svg+xml,%3Csvg a=\'1\'; b, c /* x */ {}") center / 16px}');
+  css('@media (min-width: 1px) and (max-width: 2px) { a { b: c; } }', '@media (min-width: 1px) and (max-width: 2px){a{b:c}}');
+  css('a::before { content: "\\" ; } /* "; }', 'a::before{content:"\\" ; } /* "}');
+  css('.a { margin: 0 -1px; } /* x */ .b { c: d }', '.a{margin:0 -1px}.b{c:d}');
+  assert.throws(() => minifyCss('.a/**/.b { c: d }'), 'a comment inside a selector is not guessed at');
+  assert.throws(() => minifyCss('a { b: c;'), 'unbalanced braces');
+  assert.equal(minifyJs('/** x\n * y */\nif (a) {\n  // c\n\n  b(`//`); // z\n}\n'), 'if (a) {\nb(`//`); // z\n}\n');
+  assert.throws(() => minifyJs('const a = `x\n  y`;'), 'a template literal over several lines');
+});
+
+await test('The styles are in the page, and the Content Security Policy allows exactly them', () => {
+  const css = 'a{color:red}b::before{content:"$&"}\n';
+  for (const [file, html] of Object.entries(site(DEFAULT_SETTINGS))) {
+    if (!file.endsWith('.html')) continue;
+    const page = inlineStyles(html, css, file);
+    assert.ok(!page.includes('rel="stylesheet"'));
+    const style = page.match(/<style>([^]*?)<\/style>/)[1];
+    assert.equal(style, css);
+    const csp = decode(page.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1]);
+    assert.ok(csp.includes(`style-src 'sha256-${createHash('sha256').update(style).digest('base64')}';`), 'the hash matches');
+    assert.ok(!csp.includes('unsafe-inline'));
+  }
+  assert.throws(() => inlineStyles(site(DEFAULT_SETTINGS)['index.html'], 'a{}</style><script>'), 'styles can not break out of their element');
 });
 
 console.log(process.exitCode ? 'Some checks failed.' : `All ${passed} checks passed.`);

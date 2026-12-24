@@ -37,7 +37,8 @@ export function safeAssetPath(value) {
 // Smaller copies of a photo ("renditions") sit next to it as "name-480w.webp". The editor makes them when a photo
 // is uploaded, the build finds them on disk, and the pages offer them with srcset, so a phone downloads a photo
 // the size of its frame instead of the full upload (which the gallery's lightbox still shows).
-export const RENDITION_WIDTHS = [320, 480, 800];
+// 128 is for the round portrait on the first screen.
+export const RENDITION_WIDTHS = [128, 320, 480, 640, 800];
 
 /** The rendition widths worth making for a photo this wide: none within 15% of the photo itself. */
 export const renditionWidths = (width) => RENDITION_WIDTHS.filter((w) => w <= width * 0.85);

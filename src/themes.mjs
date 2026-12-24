@@ -4,6 +4,10 @@
 // Cyrillic file (`cyr`): its own where the family has one, otherwise a similar family (Prata for DM Serif Display,
 // Lora for Fraunces, Nunito for the rounded ones, Caveat for handwriting). Browsers only download it for Cyrillic text.
 //
+// The default fonts also have small "core" files (`core`, `coreCyr`) with just the letters, digits and signs that the
+// site's languages use (CORE_LATIN, CORE_CYRILLIC), about a third of the size. Any other character, such as a German
+// ü in a name, still comes from the full files, which browsers download only when a page has one.
+//
 // The page design ("Vabilo", an invitation suite) lives in site.css. The theme only supplies its colours and
 // fonts as CSS variables, plus colours derived from them that must stay readable (tints, darker "ink" shades,
 // form borders), so any colour the owner picks keeps the page accessible.
@@ -16,8 +20,8 @@ export const FONTS = {
     family: 'DM Serif Display',
     fallback: "Georgia, 'Times New Roman', serif",
     faces: [
-      { weight: '400', latin: 'dm-serif-display-latin-400-normal.woff2', ext: 'dm-serif-display-latin-ext-400-normal.woff2', cyr: 'prata-cyrillic-400-normal.woff2' },
-      { weight: '400', style: 'italic', latin: 'dm-serif-display-latin-400-italic.woff2', ext: 'dm-serif-display-latin-ext-400-italic.woff2', cyr: 'prata-cyrillic-400-normal.woff2' },
+      { weight: '400', latin: 'dm-serif-display-latin-400-normal.woff2', ext: 'dm-serif-display-latin-ext-400-normal.woff2', cyr: 'prata-cyrillic-400-normal.woff2', core: 'dm-serif-display-core-400-normal.woff2', coreCyr: 'prata-core-cyrillic-400-normal.woff2' },
+      { weight: '400', style: 'italic', latin: 'dm-serif-display-latin-400-italic.woff2', ext: 'dm-serif-display-latin-ext-400-italic.woff2', cyr: 'prata-cyrillic-400-normal.woff2', core: 'dm-serif-display-core-400-italic.woff2', coreCyr: 'prata-core-cyrillic-400-normal.woff2' },
     ],
     heading: { weight: 400, tracking: '0', scale: 1 },
   },
@@ -25,14 +29,17 @@ export const FONTS = {
     label: 'Nunito Sans (čista, prijazna)',
     family: 'Nunito Sans Variable',
     fallback: "system-ui, -apple-system, 'Segoe UI', sans-serif",
-    faces: [{ weight: '200 1000', latin: 'nunito-sans-latin-wght-normal.woff2', ext: 'nunito-sans-latin-ext-wght-normal.woff2', cyr: 'nunito-sans-cyrillic-wght-normal.woff2' }],
+    faces: [
+      { weight: '200 1000', latin: 'nunito-sans-latin-wght-normal.woff2', ext: 'nunito-sans-latin-ext-wght-normal.woff2', cyr: 'nunito-sans-cyrillic-wght-normal.woff2', core: 'nunito-sans-core-wght-normal.woff2', coreCyr: 'nunito-sans-core-cyrillic-wght-normal.woff2' },
+    ],
+    langName: true, // the core file also has the letters of "Српски", for the language menu (see langNameFace)
     heading: { weight: 800, tracking: '-0.01em', scale: 0.9 },
   },
   caveat: {
     label: 'Caveat (ročna pisava)',
     family: 'Caveat',
     fallback: "'Segoe Print', 'Bradley Hand', cursive",
-    faces: [{ weight: '700', latin: 'caveat-latin-700-normal.woff2', ext: 'caveat-latin-ext-700-normal.woff2', cyr: 'caveat-cyrillic-700-normal.woff2' }],
+    faces: [{ weight: '700', latin: 'caveat-latin-700-normal.woff2', ext: 'caveat-latin-ext-700-normal.woff2', cyr: 'caveat-cyrillic-700-normal.woff2', core: 'caveat-core-700-normal.woff2', coreCyr: 'caveat-core-cyrillic-700-normal.woff2' }],
     heading: { weight: 700, tracking: '0', scale: 1.15 },
   },
   fraunces: {
@@ -127,6 +134,30 @@ const UNICODE_LATIN =
 const UNICODE_CYRILLIC = 'U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116';
 const UNICODE_LATIN_EXT =
   'U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF';
+
+// What the core files hold: ASCII, č š ž ć đ é and the punctuation in use; Serbian Cyrillic. The files were made with
+// exactly these characters, so a character added here needs new files.
+export const CORE_LATIN =
+  'U+0020-007E,U+00A0,U+00A9,U+00AB,U+00B0,U+00B2,U+00B7,U+00BB,U+00D7,U+00E9,U+0106-0107,U+010C-010D,U+0110-0111,U+0160-0161,U+017D-017E,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+20AC';
+export const CORE_CYRILLIC = 'U+0402,U+0408-040B,U+040F-0418,U+041A-0428,U+0430-0438,U+043A-0448,U+0452,U+0458-045B,U+045F';
+
+/** "U+0020-007E,U+00A0" → [[0x20, 0x7e], [0xa0, 0xa0]] */
+export const parseRanges = (text) =>
+  text.split(',').map((part) => {
+    const [from, to = from] = part.slice(2).split('-').map((x) => parseInt(x, 16));
+    return [from, to];
+  });
+
+/** The characters of `text` that are not in `remove`, so a full font file is only fetched for what the core lacks. */
+function without(text, remove) {
+  let ranges = parseRanges(text);
+  for (const [a, b] of parseRanges(remove)) ranges = ranges.flatMap(([from, to]) => (b < from || a > to ? [[from, to]] : [[from, a - 1], [b + 1, to]].filter(([x, y]) => x <= y)));
+  const hex = (n) => n.toString(16).toUpperCase().padStart(4, '0');
+  return ranges.map(([from, to]) => `U+${hex(from)}${to > from ? `-${hex(to)}` : ''}`).join(',');
+}
+const RARE_LATIN = without(UNICODE_LATIN, CORE_LATIN);
+const RARE_LATIN_EXT = without(UNICODE_LATIN_EXT, CORE_LATIN);
+const RARE_CYRILLIC = without(UNICODE_CYRILLIC, CORE_CYRILLIC);
 
 export const COLOR_KEYS = [
   ['bg', 'Ozadje strani (papir)'],
@@ -460,24 +491,37 @@ export function fontFaces(fontId, fontBase = '/assets/fonts/') {
   return font.faces
     .map((face) =>
       [
-        ['cyr', UNICODE_CYRILLIC],
-        ['ext', UNICODE_LATIN_EXT],
-        ['latin', UNICODE_LATIN],
+        ['cyr', face.coreCyr ? RARE_CYRILLIC : UNICODE_CYRILLIC],
+        ['ext', face.core ? RARE_LATIN_EXT : UNICODE_LATIN_EXT],
+        ['latin', face.core ? RARE_LATIN : UNICODE_LATIN],
+        ['coreCyr', CORE_CYRILLIC],
+        ['core', CORE_LATIN],
       ]
         .filter(([key]) => face[key])
-        .map(
-          ([key, range]) => `@font-face {
-  font-family: '${font.family}';
-  font-style: ${face.style ?? 'normal'};
-  font-display: swap;
-  font-weight: ${face.weight};
-  src: url('${fontBase}${face[key]}') format('woff2');
-  unicode-range: ${range};
-}`
-        )
+        .map(([key, range]) => fontFace(font.family, face, `${fontBase}${face[key]}`, range))
         .join('\n')
     )
     .join('\n');
+}
+
+const fontFace = (family, face, url, range) => `@font-face {
+  font-family: '${family}';
+  font-style: ${face.style ?? 'normal'};
+  font-display: swap;
+  font-weight: ${face.weight};
+  src: url('${url}') format('woff2');
+  unicode-range: ${range};
+}`;
+
+/**
+ * The language menu writes "Српски" in Cyrillic on every page, and those six letters alone would make each visitor
+ * download the Cyrillic body font. They are in the Latin core file too, under a name of its own that only the
+ * language links use (site.css), so Serbian text itself never mixes two files within a word.
+ */
+const LANG_NAME = 'Lang Name';
+function langNameFace(fontId, fontBase) {
+  const font = FONTS[fontId];
+  return font?.langName ? fontFace(LANG_NAME, font.faces[0], `${fontBase}${font.faces[0].core}`, 'U+0421,U+0438,U+043A,U+043F,U+0440-0441') : '';
 }
 
 export function fontStack(fontId) {
@@ -486,12 +530,15 @@ export function fontStack(fontId) {
 }
 
 /**
- * The font file to <link rel="preload"> for headings, so the invitation renders without a font swap flash.
- * `subset`: 'cyrillic' on the Serbian pages, 'latin' everywhere else.
+ * The font files to <link rel="preload">: headings and body text, which every first screen needs. Serbian pages need
+ * the Cyrillic files, and the Latin body font as well for spaces, digits and names.
  */
-export function preloadFont(fontId, subset = 'latin') {
-  const face = FONTS[fontId]?.faces?.[0];
-  return face ? (subset === 'cyrillic' ? face.cyr : face.latin) ?? '' : '';
+export function preloadFonts(theme, lang) {
+  const [heading, body] = [theme.headingFont, theme.bodyFont].map((id) => FONTS[id]?.faces?.[0]);
+  const latin = (face) => face?.core ?? face?.latin;
+  const cyrillic = (face) => face?.coreCyr ?? face?.cyr;
+  const files = lang === 'sr' ? [cyrillic(heading), cyrillic(body), latin(body)] : [latin(heading), latin(body)];
+  return [...new Set(files.filter(Boolean))];
 }
 
 /**
@@ -503,7 +550,7 @@ export function themeCss(theme, { fontBase = '/assets/fonts/', textStyles, logoH
   const textFonts = Object.values(textStyles ?? {})
     .map((t) => t.font)
     .filter(Boolean);
-  const faces = [...new Set([theme.headingFont, theme.bodyFont, HAND_FONT, ...textFonts])].map((id) => fontFaces(id, fontBase)).filter(Boolean);
+  const faces = [...new Set([theme.headingFont, theme.bodyFont, HAND_FONT, ...textFonts])].map((id) => fontFaces(id, fontBase)).concat(langNameFace(theme.bodyFont, fontBase)).filter(Boolean);
   const colors = Object.entries(themeColors(c)).map(([k, v]) => `${k}: ${v};`);
 
   const vars = [
@@ -512,6 +559,7 @@ export function themeCss(theme, { fontBase = '/assets/fonts/', textStyles, logoH
     `--font-display: ${fontStack(theme.headingFont)};`,
     `--font-body: ${fontStack(theme.bodyFont)};`,
     `--font-hand: ${fontStack(HAND_FONT)};`,
+    ...(FONTS[theme.bodyFont]?.langName ? [`--font-lang: '${LANG_NAME}', ${fontStack(theme.bodyFont)};`] : []),
     `--heading-weight: ${heading.heading.weight};`,
     `--heading-tracking: ${heading.heading.tracking};`,
     `--heading-scale: ${heading.heading.scale};`,

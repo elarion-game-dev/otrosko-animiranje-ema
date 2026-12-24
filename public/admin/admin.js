@@ -779,6 +779,10 @@ function drawn(source, width, height) {
   return canvas;
 }
 
+// The smaller copies are what visitors download. They are shown small, so they can be compressed a little more than
+// the photo itself (which the lightbox opens).
+const COPY_QUALITY = 0.75;
+
 /**
  * Re-encodes the image in the browser: resizes it and strips metadata such as GPS location (important for
  * photos taken at children's parties). SVG is not accepted, because an SVG file can contain scripts.
@@ -804,7 +808,7 @@ async function processUpload(file, { maxWidth = 1600, maxHeight = 1600, format =
     if (!blob) throw new Error('Brskalnik slike ni mogel obdelati.');
     if (format === 'image/webp') {
       for (const width of renditionWidths(canvas.width)) {
-        const copy = await toBlob(drawn(canvas, width, Math.round((canvas.height * width) / canvas.width)), blob.type, quality);
+        const copy = await toBlob(drawn(canvas, width, Math.round((canvas.height * width) / canvas.width)), blob.type, COPY_QUALITY);
         if (copy?.type === blob.type) smaller.push([width, copy]);
       }
     }

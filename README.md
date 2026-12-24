@@ -56,6 +56,20 @@ Kremni pasovi imajo valovite robove; vsak pas nariše svoje robove, zato lahko r
 
 Izvirni osnutek je v mapi `designs/` (ni v repozitoriju).
 
+## Hitrost
+
+- **Slogi so v sami strani.** Gradnja (`scripts/build.mjs`) združi `theme.css` in `site.css`, odstrani opombe in presledke
+  (`scripts/minify.mjs`, brez odvisnosti) in jih vstavi v vsako stran, da prvi prikaz ne čaka na dodatni datoteki. CSP dovoli
+  natanko ta blok slogov (zgoščena vrednost SHA-256). Izvorne datoteke ostanejo berljive.
+- **Majhne pisave.** Privzete pisave imajo datoteke `*-core-*` samo z znaki, ki jih stran uporablja (`CORE_LATIN` in
+  `CORE_CYRILLIC` v `src/themes.mjs`). Redkejši znak, na primer ü v imenu, pride iz polne datoteke, ki se prenese le takrat.
+  Ročna pisava se prenese, ko se obiskovalec približa podpisu ali galeriji.
+- **Fotografije** imajo pomanjšane različice (128–800 px), ki jih urejevalnik naredi ob nalaganju; telefon prenese najmanjšo,
+  ki je še ostra. Fotografije, naložene pred to spremembo, jih imajo manj; dobijo jih, če jih naložite znova.
+- **Razdelki pod prvim zaslonom** se razporedijo šele, ko je vrh strani že viden (`content-visibility`).
+- **Animacije** naj premikajo samo `transform` in `opacity`, vsak element eno, in naj ne tečejo v skritih delih strani (na primer
+  v zaprtem `<details>`): sicer brskalnik ves čas riše celo stran in prazni baterijo.
+
 ## Vzorčne fotografije
 
 Da je stran videti dokončana, ima devet brezplačnih fotografij iz zbirk Pexels in Unsplash (licenci dovoljujeta
@@ -196,6 +210,7 @@ public/assets/js/site.js     obrazec, meni, animacije ob pomikanju, galerija
 public/assets/img/sample/    vzorčne fotografije in CREDITS.txt
 public/assets/uploads/   slike, naložene v urejevalniku
 scripts/                 gradnja, razvojni strežnik, preizkusi
+  minify.mjs             slogi in skripta brez opomb in presledkov
   icon-png.mjs           ikone PNG za domači zaslon telefona (180, 192, 512 px), iz barv strani
 ```
 

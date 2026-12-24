@@ -17,7 +17,7 @@ import { inline, markdown } from './markdown.mjs';
 import { privacyBody } from './policy.mjs';
 import { resolveProvider } from './providers.mjs';
 import { DAYS, enabledLangs, formTopics, isVisible, SECTION_IDS, SOCIAL_PLATFORMS, termsLive } from './settings.mjs';
-import { preloadFont, themeCss } from './themes.mjs';
+import { preloadFonts, themeCss } from './themes.mjs';
 import { basePath, esc, phoneDigits, tr } from './util.mjs';
 
 export { faviconSvg };
@@ -126,26 +126,48 @@ function stamps(ctx, items, path, cls = 'stamps') {
 }
 
 // The width each kind of photo is shown at (site.css: the frame minus its white border), so the browser can pick
-// the smallest rendition that is still sharp. Keep these in step with the CSS when a frame changes size.
+// the smallest rendition that is still sharp: [when, width, the frame's own width / height]. Keep these in step with
+// the CSS when a frame changes size or shape.
+// Phones with three pixels to the point would ask for the full upload, for detail nobody can see at that size. The
+// "sharp phone" entries give them about 2.2 pixels to the point instead (Ema's portrait gets 3).
+const SHARP = 'and (min-resolution: 2.5dppx)';
 const SIZES = {
-  hero: '(max-width: 54em) calc(100vw - 40px), (max-width: 73.75em) calc(47vw - 72px), 480px',
-  print: '(max-width: 40em) 216px, (max-width: 67em) calc(33vw - 38px), 316px',
-  wall: '(max-width: 47.5em) calc(58vw - 20px), 200px',
-  service: '(max-width: 34em) calc(100vw - 40px), (max-width: 47.5em) calc(50vw - 30px), 370px',
+  hero: [[`(max-width: 54em) ${SHARP}`, '66vw - 28px', 1.6], ['(max-width: 54em)', '100vw - 40px', 1.6], ['(max-width: 73.75em)', '47vw - 72px', 6 / 7], ['', '480px', 6 / 7]],
+  face: [['(max-width: 47.5em)', '42px', 1], ['', '60px', 1]],
+  print: [[`(max-width: 40em) ${SHARP}`, '159px', 0.8], ['(max-width: 40em)', '216px', 0.8], ['(max-width: 67em)', '33vw - 38px', 0.8], ['', '316px', 0.8]],
+  portrait: [[`(max-width: 40em) ${SHARP}`, '213px', 0.8], ['(max-width: 40em)', '216px', 0.8], ['(max-width: 67em)', '33vw - 38px', 0.8], ['', '316px', 0.8]],
+  wall: [[`(max-width: 47.5em) ${SHARP}`, '44vw - 16px', 1], ['(max-width: 47.5em)', '58vw - 20px', 1], ['', '200px', 1]],
+  service: [[`(max-width: 34em) ${SHARP}`, '66vw - 28px', 1.6], ['(max-width: 34em)', '100vw - 40px', 1.6], ['(max-width: 47.5em)', '50vw - 30px', 1.6], ['', '370px', 1.6]],
 };
 
 /**
- * A photo's <img>. With renditions the browser downloads the one that fits `sizes`. Photos on the first screen load
- * right away at the normal priority, so the fonts and styles that the first paint needs still come first.
+ * The `sizes` of a photo in one of the frames above. A photo fills its frame and what sticks out is cut off, so one
+ * that is wider in shape than the frame is drawn wider than the frame, and needs that many more pixels.
  */
-function img(ctx, src, alt, { sizes, eager = false }) {
-  const set = ctx.srcset(src);
-  return `<img src="${esc(ctx.img(src))}" alt="${esc(alt)}"${set ? ` srcset="${esc(set)}" sizes="${sizes}"` : ''}${eager ? '' : ' loading="lazy"'} decoding="async">`;
+function sizesFor(frame, shape) {
+  return SIZES[frame]
+    .map(([when, width, frameShape]) => {
+      const wider = shape / frameShape;
+      const length = wider > 1.02 ? `calc(${wider.toFixed(2)} * (${width}))` : width.includes(' ') ? `calc(${width})` : width;
+      return when ? `${when} ${length}` : length;
+    })
+    .join(', ');
+}
+
+/**
+ * A photo's <img>. With renditions the browser downloads the one that fits its `frame` (SIZES). Photos on the first
+ * screen load right away (`eager`); the big one (`first`) goes ahead of the script and the smaller pictures.
+ */
+function img(ctx, src, alt, { frame, eager = false, first = false }) {
+  const copies = ctx.copies(src);
+  const [, width, height] = copies.at(-1) ?? [];
+  const set = copies.map(([file, w]) => `${ctx.url(file)} ${w}w`).join(', ');
+  return `<img src="${esc(ctx.img(src))}" alt="${esc(alt)}"${set ? ` srcset="${esc(set)}" sizes="${sizesFor(frame, height ? width / height : 0)}"` : ''}${first ? ' fetchpriority="high"' : eager ? '' : ' loading="lazy"'} decoding="async">`;
 }
 
 /** A photo, or a soft illustration with a "Photo" tag (the tag only in the admin preview) until one is uploaded. */
-function photo(ctx, src, alt, { ill = 'balloons', tone = 'coral', eager = false, mono = '', sizes = SIZES.print } = {}) {
-  if (src) return `<div class="ph">${img(ctx, src, alt, { sizes, eager })}</div>`;
+function photo(ctx, src, alt, { ill = 'balloons', tone = 'coral', first = false, mono = '', frame = 'print' } = {}) {
+  if (src) return `<div class="ph">${img(ctx, src, alt, { frame, first })}</div>`;
   const art = mono ? `<span class="mono" aria-hidden="true">${esc(mono)}</span>` : illustration(ill);
   return `<div class="ph ph--empty ph--${tone}">${art}${ctx.preview ? `<span class="tag">${uiIcon('camera', 'i')}${esc(ui('photo', ctx.lang))}</span>` : ''}</div>`;
 }
@@ -435,7 +457,7 @@ function layout(settings, ctx, info, main) {
   const favicon = t.favicon ? ctx.img(t.favicon) : ctx.url(`/assets/img/favicon.svg${v}`);
   // iOS ignores SVG icons for "Add to Home Screen": an uploaded PNG icon, or the PNG the build draws.
   const touchIcon = drawnIcons(s) ? ctx.url(`/assets/img/icon-180.png${v}`) : /\.png$/i.test(t.favicon) ? ctx.img(t.favicon) : '';
-  const font = ctx.preview ? '' : preloadFont(t.headingFont, lang === 'sr' ? 'cyrillic' : 'latin');
+  const fonts = ctx.preview ? [] : preloadFonts(t, lang);
   const alternates =
     info.id === 'notfound' || ctx.langs.length < 2
       ? ''
@@ -464,11 +486,11 @@ ${info.id === 'notfound' ? '' : `<link rel="canonical" href="${esc(canonical)}">
 <meta property="og:url" content="${esc(canonical)}">
 ${ogImage ? `<meta property="og:image" content="${esc(ogImage)}">\n<meta property="og:image:alt" content="${esc(tr(s.seo.ogImageAlt, lang, ctx.keep))}">\n<meta name="twitter:card" content="summary_large_image">\n` : ''}<link rel="icon" href="${esc(favicon)}">
 ${touchIcon ? `<link rel="apple-touch-icon" href="${esc(touchIcon)}">\n` : ''}<link rel="manifest" href="${esc(ctx.url('/site.webmanifest'))}">
-${font ? `<link rel="preload" href="${esc(ctx.url(`/assets/fonts/${font}`))}" as="font" type="font/woff2" crossorigin>\n` : ''}<link rel="stylesheet" href="${esc(ctx.themeHref ?? ctx.url(`/assets/css/theme.css${v}`))}">
+${fonts.map((f) => `<link rel="preload" href="${esc(ctx.url(`/assets/fonts/${f}`))}" as="font" type="font/woff2" crossorigin>\n`).join('')}<link rel="stylesheet" href="${esc(ctx.themeHref ?? ctx.url(`/assets/css/theme.css${v}`))}">
 <link rel="stylesheet" href="${esc(ctx.url(`/assets/css/site.css${v}`))}">
-${ctx.preview ? '' : `<script type="module" src="${esc(ctx.url(`/assets/js/site.js${v}`))}"></script>\n`}${home ? jsonLd(s, ctx) : ''}</head>
+${ctx.preview ? '' : `<script type="module" fetchpriority="low" src="${esc(ctx.url(`/assets/js/site.js${v}`))}"></script>\n`}</head>
 <body class="page-${info.id}">
-${flags}${home && t.animations ? boilFilter() : ''}<a class="skip" href="#main">${esc(ui('skip', lang))}</a>
+${home && t.animations ? boilFilter() : ''}<a class="skip" href="#main">${esc(ui('skip', lang))}</a>
 ${announcement(s, ctx)}
 ${header(s, ctx)}
 ${mobileMenu(s, ctx)}
@@ -477,7 +499,7 @@ ${main}
 </main>
 ${footer(s, ctx)}
 ${quickBar(s, ctx)}
-</body>
+${flags}${home ? jsonLd(s, ctx) : ''}</body>
 </html>
 `;
 }
@@ -496,12 +518,14 @@ const PENNANTS = [
 ];
 const TONES = ['coral', 'gold', 'sage', 'sky', 'lilac'];
 
-// Line boil: Ema's signature wobbles a little, as if redrawn by hand every few frames. SMIL steps the noise through
-// three seeds at 8 frames a second (no script needed), site.css switches the filter on and keeps it off when motion
-// is off, and site.js pauses it while the signature is off screen. The region is generous so the handwriting's tall
-// loops are not clipped.
+// Line boil: Ema's signature wobbles a little, as if redrawn by hand every few frames: the same handwriting through
+// three still noise filters in turn (site.js steps through them while the signature is on screen, site.css without
+// JavaScript). One filter with an animated seed would look the same, but keeps the browser redrawing 60 times a second.
+// The region is generous so the handwriting's tall loops are not clipped.
 function boilFilter() {
-  return `<svg class="fx-defs" id="boil-defs" aria-hidden="true" focusable="false"><filter id="boil-soft" x="-10%" y="-25%" width="120%" height="150%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="3"><animate attributeName="seed" values="3;17;41" dur="0.375s" calcMode="discrete" repeatCount="indefinite"/></feTurbulence><feDisplacementMap in="SourceGraphic" scale="3" xChannelSelector="R" yChannelSelector="G"/></filter></svg>`;
+  const filter = (seed, i) =>
+    `<filter id="boil-${i + 1}" x="-10%" y="-25%" width="120%" height="150%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="${seed}"/><feDisplacementMap in="SourceGraphic" scale="3" xChannelSelector="R" yChannelSelector="G"/></filter>`;
+  return `<svg class="fx-defs" aria-hidden="true" focusable="false">${[3, 17, 41].map(filter).join('')}</svg>`;
 }
 
 function garland() {
@@ -551,7 +575,7 @@ function heroHost(settings, ctx) {
   const role = T(ctx, h.hostRole);
   const portrait = settings.about.photo;
   const face = portrait
-    ? `<span class="av">${img(ctx, portrait, '', { sizes: '64px', eager: true })}</span>`
+    ? `<span class="av">${img(ctx, portrait, '', { frame: 'face', eager: true })}</span>`
     : `<span class="av av--mono" aria-hidden="true">${esc(name[0].toLocaleUpperCase())}</span>`;
   return `<p class="host">${face}<span><b${ed(ctx, 'hero.hostName')}>${esc(name)}</b>${role ? `<small${ed(ctx, 'hero.hostRole', h.hostRole)}>${esc(role)}</small>` : ''}</span></p>`;
 }
@@ -581,7 +605,7 @@ function heroSection(settings, ctx) {
       ${plan.length ? `<ol class="plan">${plan.map(([x, i], n) => `<li${ed(ctx, `hero.plan.${i}.text`, x.text)}><span class="plan-n" aria-hidden="true">${n + 1}</span>${esc(T(ctx, x.text))}</li>`).join('')}</ol>` : ''}
     </div>
     <div class="hero-photo"${editImage(ctx, 'hero.photo')}>
-      ${photo(ctx, h.photo, T(ctx, h.photoAlt), { ill: 'balloons', tone: 'coral', eager: true, sizes: SIZES.hero })}
+      ${photo(ctx, h.photo, T(ctx, h.photoAlt), { ill: 'balloons', tone: 'coral', first: true, frame: 'hero' })}
       ${heroHost(settings, ctx)}
     </div>
   </div>
@@ -722,7 +746,7 @@ function aboutContent(settings, ctx, s, index) {
   const signature = T(ctx, a.signature);
   const initial = (settings.site.name.trim().split(/\s+/).at(-1) || '?')[0].toLocaleUpperCase();
   return `<div class="wrap about">
-    <figure class="print portrait" data-reveal${editImage(ctx, 'about.photo')}>${photo(ctx, a.photo, T(ctx, a.photoAlt), { tone: 'lilac', mono: initial })}</figure>
+    <figure class="print portrait" data-reveal${editImage(ctx, 'about.photo')}>${photo(ctx, a.photo, T(ctx, a.photoAlt), { tone: 'lilac', mono: initial, frame: 'portrait' })}</figure>
     <div class="about-body" data-reveal>
       ${kicker ? `<span class="kicker"${ed(ctx, `${p}.kicker`, s.kicker)}>${esc(kicker)}</span>` : ''}
       <h2 class="section-title" id="${id}-title"${ed(ctx, `${p}.heading`, s.heading)}>${esc(T(ctx, s.heading))}</h2>
@@ -743,7 +767,7 @@ function galleryContent(settings, ctx, s, index) {
   const items = images.map(([x, i], n) => {
     const alt = T(ctx, x.alt);
     const caption = T(ctx, x.caption);
-    return `<li class="r${(n % 5) + 1}"><a class="polaroid" href="${esc(ctx.img(x.src))}" data-lightbox${caption ? ` data-caption="${esc(caption)}"` : ''} aria-label="${esc(ui('enlarge', ctx.lang))}${alt ? `: ${esc(alt)}` : ''}"${editImage(ctx, `gallery.images.${i}.src`)}><span class="ph">${img(ctx, x.src, alt, { sizes: SIZES.wall })}</span>${
+    return `<li class="r${(n % 5) + 1}"><a class="polaroid" href="${esc(ctx.img(x.src))}" data-lightbox${caption ? ` data-caption="${esc(caption)}"` : ''} aria-label="${esc(ui('enlarge', ctx.lang))}${alt ? `: ${esc(alt)}` : ''}"${editImage(ctx, `gallery.images.${i}.src`)}><span class="ph">${img(ctx, x.src, alt, { frame: 'wall' })}</span>${
       caption ? `<span class="cap"${ed(ctx, `gallery.images.${i}.caption`, x.caption)}>${esc(caption)}</span>` : ''
     }</a></li>`;
   });
@@ -980,7 +1004,7 @@ function servicesContent(settings, ctx, s, index) {
   const cards = items.map(([x, i], n) => {
     const p = `services.items.${i}`;
     const media = x.image
-      ? `<div class="service-media">${img(ctx, x.image, '', { sizes: SIZES.service })}</div>`
+      ? `<div class="service-media">${img(ctx, x.image, '', { frame: 'service' })}</div>`
       : x.icon
         ? `<span class="ic">${serviceIcon(x.icon, 'i')}</span>`
         : '';
@@ -1099,8 +1123,8 @@ function context(settings, page, lang, opts) {
     base,
     url: (path) => base + path,
     img: opts.resolveImage ?? ((src) => base + src),
-    // Smaller copies of a photo that the build found next to it (scripts/images.mjs), as a srcset value.
-    srcset: (src) => (opts.images && Object.hasOwn(opts.images, src) ? opts.images[src].map(([file, w]) => `${base + file} ${w}w`).join(', ') : ''),
+    // Smaller copies of a photo that the build found next to it (scripts/images.mjs), the photo itself last.
+    copies: (src) => (opts.images && Object.hasOwn(opts.images, src) ? opts.images[src] : []),
     preview: Boolean(opts.preview),
     previewSuccess: Boolean(opts.previewSuccess),
     provider: resolveProvider(settings.form, settings.contact.email),

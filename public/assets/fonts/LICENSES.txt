@@ -1,5 +1,8 @@
 Fonts in this folder are from Fontsource (https://fontsource.org), subset to Latin and Latin Extended, plus Cyrillic
 (*-cyrillic-*.woff2) for the Serbian pages. Prata and Lora are used only for their Cyrillic letters.
+The *-core-* files are modified: smaller subsets of DM Serif Display, Nunito Sans, Caveat and Prata, made with HarfBuzz
+(subset-font) from the original fonts without hinting. Their characters are CORE_LATIN and CORE_CYRILLIC in
+src/themes.mjs. They stay under the same licence.
 All are licensed under the SIL Open Font License 1.1.
 
 ===== fraunces

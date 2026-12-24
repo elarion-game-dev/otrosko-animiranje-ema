@@ -208,11 +208,14 @@ if (!reduce && hasIO) {
     },
     { rootMargin: '0px 0px -8% 0px', threshold: 0.06 }
   );
-  $$('[data-reveal]').forEach((el) => {
-    if (el.getBoundingClientRect().top > innerHeight * 0.94) {
-      el.classList.add('pre');
-      io.observe(el);
-    }
+  // Measure first, change after, and never measure inside a section below the screen: that would lay it out right now
+  // (see "sections below the first screen").
+  const line = innerHeight * 0.94;
+  const tops = new Map($$('main > section').map((s) => [s, s.getBoundingClientRect().top]));
+  const below = $$('[data-reveal]').filter((el) => tops.get(el.closest('main > section')) > line || el.getBoundingClientRect().top > line);
+  below.forEach((el) => {
+    el.classList.add('pre');
+    io.observe(el);
   });
 }
 
@@ -233,20 +236,43 @@ if (programme) {
   }
 }
 
-/** The line boil on the signature only runs while it is on screen, and never when motion is off. */
-const boilDefs = $('#boil-defs');
-if (boilDefs && typeof boilDefs.pauseAnimations === 'function') {
-  const targets = $$('.sign');
-  if (reduce || !targets.length) boilDefs.pauseAnimations();
-  else if (hasIO) {
-    const visible = new Set();
-    const io = new IntersectionObserver((entries) => {
-      entries.forEach((entry) => (entry.isIntersecting ? visible.add(entry.target) : visible.delete(entry.target)));
-      if (visible.size) boilDefs.unpauseAnimations();
-      else boilDefs.pauseAnimations();
-    });
-    targets.forEach((el) => io.observe(el));
-  }
+/** The line boil on the signature: eight steps a second through three still filters, only while it is on screen. */
+if (!reduce && hasIO) {
+  $$('.sign').forEach((el) => {
+    let timer;
+    let n = 0;
+    const step = () => {
+      el.classList.remove('b1', 'b2', 'b3');
+      el.classList.add(`b${(n++ % 3) + 1}`);
+    };
+    new IntersectionObserver((entries) => {
+      clearInterval(timer);
+      if (entries[entries.length - 1].isIntersecting) timer = setInterval(step, 125);
+    }).observe(el);
+  });
+  // The bunting rests while it is off screen.
+  const garland = $('.garland');
+  if (garland) new IntersectionObserver((entries) => garland.classList.toggle('is-away', !entries[entries.length - 1].isIntersecting)).observe(garland);
+}
+
+// From here on links scroll smoothly. Not sooner: Chrome would also glide when it returns to the reader's place.
+addEventListener('load', () => setTimeout(() => root.classList.add('is-up'), 300));
+
+/** The handwriting font (photo captions, the signature) loads when the visitor gets within two screens of it. */
+const handwritten = $$('.sign, .polaroid');
+const showHand = () => root.classList.add('hand');
+if (!hasIO || !d.fonts) showHand();
+else if (handwritten.length) {
+  const io = new IntersectionObserver(
+    (entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      io.disconnect();
+      // Shown only once it is here, so nothing moves twice (HAND_FONT in themes.mjs).
+      d.fonts.load('700 1em Caveat', handwritten.map((el) => el.textContent).join('')).then(showHand, showHand);
+    },
+    { rootMargin: '1500px 0px' }
+  );
+  handwritten.forEach((el) => io.observe(el));
 }
 
 /** Place cards lean gently towards the pointer. */
@@ -293,8 +319,28 @@ const tabScrollers = () =>
     if (s.scrollWidth > s.clientWidth + 4) s.tabIndex = 0;
     else s.removeAttribute('tabindex');
   });
-tabScrollers();
 addEventListener('resize', tabScrollers, { passive: true });
+
+/**
+ * Sections below the first screen start without a layout (content-visibility in site.css), so the first paint doesn't
+ * wait for the whole page. Once the fonts are in, they are laid out one per idle moment. Whatever needs true positions
+ * gets the rest at once: a link into the page, an address with an anchor, and a return to where the visitor was.
+ */
+const waiting = $$('.page-home main > section:not(.hero) > .wrap');
+const layAll = () => {
+  waiting.splice(0).forEach((el) => el.classList.add('is-laid'));
+  tabScrollers();
+};
+const whenIdle = (fn) => ('requestIdleCallback' in window ? requestIdleCallback(fn, { timeout: 1000 }) : setTimeout(fn, 60));
+const layNext = () => {
+  waiting.shift()?.classList.add('is-laid');
+  if (waiting.length) whenIdle(layNext);
+  else tabScrollers();
+};
+const arrival = performance.getEntriesByType('navigation')[0]?.type;
+if (location.hash || scrollY > 0 || (arrival && arrival !== 'navigate')) layAll();
+else (d.fonts?.ready ?? Promise.resolve()).then(() => whenIdle(layNext));
+d.addEventListener('click', (event) => waiting.length && event.target.closest('a[href*="#"]') && layAll(), true);
 
 /** A short burst of confetti in the rainbow colours, from the middle of an element. */
 function confetti(target) {
@@ -630,7 +676,10 @@ function enhanceForm(form) {
 
   const toForm = () => {
     quiet();
-    form.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+    // Where the form will stand, not where it is: its card still slides up while it is revealed (offsetTop leaves that out).
+    let top = -parseFloat(getComputedStyle(root).scrollPaddingTop) || 0;
+    for (let el = form; el; el = el.offsetParent) top += el.offsetTop;
+    scrollTo({ top, behavior: reduce ? 'auto' : 'smooth' });
     form.focus({ preventScroll: true });
   };
   if (!form.hasAttribute('tabindex')) form.tabIndex = -1;

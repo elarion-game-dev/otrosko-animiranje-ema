@@ -4,7 +4,8 @@
 // - Header shadow, header hiding on phones, phone menu, language menu, FAQ animation, quick bar on phones.
 // - Motion: reveals below the first screen, the programme's dotted leaders, card tilt, confetti when sent,
 //   gallery lightbox. All of it stays still for visitors who prefer reduced motion or when the owner turns it off.
-// Nothing is stored in the browser (no cookies, no localStorage) and form contents are never logged.
+// Nothing is stored in the browser (no cookies and no web storage of any kind; `npm test` checks it) and form
+// contents are never logged.
 // Styles are only changed through the CSSOM (element.style, element.animate), which the Content Security
 // Policy allows; the page never adds style attributes or <style> elements.
 
@@ -665,35 +666,29 @@ d.addEventListener('click', (event) => {
 });
 
 // Any button or link that takes the visitor to the booking section celebrates with confetti once the page has
-// arrived there. Scrolling there by hand does not. A link from another page leaves a note for the next page.
-const BOOKING_NOTE = 'confetti-booking';
+// arrived there. Scrolling there by hand does not.
 const bookingSection = $('section.sec-contact');
 
 d.addEventListener('click', (event) => {
   const link = event.target.closest('a[href*="#"]');
-  if (!link) return;
+  if (!link || !bookingSection) return;
   const url = new URL(link.href, location.href);
-  if (url.origin !== location.origin || !url.hash) return;
-  if (url.pathname === location.pathname) {
-    if (bookingSection && url.hash === `#${bookingSection.id}`) whenScrollStops(() => confettiCannon(bookingSection));
-    return;
-  }
-  try {
-    sessionStorage.setItem(BOOKING_NOTE, url.pathname + url.hash);
-  } catch {
-    // no storage (private mode): the next page just skips the confetti
-  }
+  if (url.origin === location.origin && url.pathname === location.pathname && url.hash === `#${bookingSection.id}`) whenScrollStops(() => confettiCannon(bookingSection));
 });
 
-try {
-  const note = sessionStorage.getItem(BOOKING_NOTE);
-  sessionStorage.removeItem(BOOKING_NOTE);
-  if (note && bookingSection && note === location.pathname + location.hash && location.hash === `#${bookingSection.id}`) {
-    whenScrollStops(() => confettiCannon(bookingSection));
+// The same when such a link was on another page of the site. The browser already says which page the visitor
+// came from, so nothing is stored for it (the privacy policy promises the site keeps nothing in the browser).
+// Reloading the page or coming back to it with the Back button does not celebrate again.
+function cameFromAnotherPage() {
+  try {
+    const from = new URL(d.referrer);
+    const arrival = performance.getEntriesByType('navigation')[0]?.type ?? 'navigate';
+    return from.origin === location.origin && from.pathname !== location.pathname && arrival === 'navigate';
+  } catch {
+    return false; // no referrer: opened from a bookmark, a typed address or another app
   }
-} catch {
-  // no storage
 }
+if (bookingSection && location.hash === `#${bookingSection.id}` && cameFromAnotherPage()) whenScrollStops(() => confettiCannon(bookingSection));
 
 // --- gallery lightbox -----------------------------------------------------------------------------------
 

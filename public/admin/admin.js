@@ -10,10 +10,11 @@ import { DEFAULT_SETTINGS, missingTranslations, normalizeSettings } from '../ass
 import { FONTS, PRESETS, PRESET_KEYS, fontFaces, fontStack, themeCss } from '../assets/lib/themes.mjs';
 import { getPath, LANGS, renditionPath, renditionWidths, setPath, slugify } from '../assets/lib/util.mjs';
 import { decryptToken, encryptToken, loadAccess } from './access.js';
-import { ConflictError, GitHub } from './github.js';
+import { ConflictError, GitHub, MissingError } from './github.js';
 import { LocalRepo, localAvailable } from './local.js';
 import { PANELS, panelForPath } from './panels.js';
 import { LANG_CODES, confirmDialog, h, icon, toast } from './ui.js';
+import { UPLOADS_DIR, dropUploads, photoCount, uploadKeeper, usedUploads } from './uploads.js';
 
 // Clickjacking protection: GitHub Pages can't send frame-ancestors, and <meta> CSP can't set it.
 if (window.top !== window.self) {
@@ -875,14 +876,17 @@ async function publish({ force = false } = {}) {
   ];
 
   let conflict = false;
+  let gone = [];
   app.publishing = true;
   ui.publish.classList.add('is-loading');
   updateStatus();
   try {
-    const { commit, blobs } = await app.gh.commit({
+    const { commit, blobs, removed = [] } = await app.gh.commit({
       message: commitMessage(app.savedJson, json, uploads.length),
       files,
       expect: force ? null : { path: SETTINGS_PATH, sha: app.fileSha },
+      // Every photo on the pages must exist, and photos no page uses any more leave the site (uploads.js).
+      folder: { dir: UPLOADS_DIR, needs: [...usedUploads(normalized)].map(toRepoPath), keep: uploadKeeper(json) },
     });
     app.fileSha = blobs[SETTINGS_PATH];
     app.savedJson = json;
@@ -894,17 +898,32 @@ async function publish({ force = false } = {}) {
     } else {
       updateReverts();
     }
-    toast(app.local ? 'Shranjeno v mapo projekta. Na splet gre, ko spremembe potisnete na GitHub (git push).' : 'Objavljeno! Spletna stran se posodobi v približno minuti.');
+    const deleted = photoCount(removed);
+    toast(
+      app.local
+        ? 'Shranjeno v mapo projekta. Na splet gre, ko spremembe potisnete na GitHub (git push).'
+        : `Objavljeno! Spletna stran se posodobi v približno minuti.${deleted ? ` Fotografije, ki jih stran ne uporablja več, so z nje izbrisane (${deleted}).` : ''}`
+    );
     // Local mode only writes into the project folder: there is no GitHub run to wait for.
     if (app.local) setDeploy('idle', '');
     else watchDeploy(commit.sha);
   } catch (error) {
     if (error instanceof ConflictError) conflict = true;
+    else if (error instanceof MissingError) gone = error.paths.map(toSitePath);
     else toast(explain(error), 'error');
   } finally {
     app.publishing = false;
     ui.publish.classList.remove('is-loading');
     updateStatus();
+  }
+
+  // The draft (after Undo, usually) still showed photos that an earlier publish deleted. Nothing was published.
+  if (gone.length) {
+    remember();
+    dropUploads(app.settings, gone);
+    changed();
+    renderPanel();
+    toast(`Ni objavljeno: v osnutku so bile fotografije, ki so bile s strani že izbrisane (${gone.length}). Odstranjene so iz osnutka. Naložite jih znova ali objavite brez njih.`, 'error');
   }
 
   if (conflict) {
@@ -918,6 +937,23 @@ async function publish({ force = false } = {}) {
     if (choice === 'ok') await publish({ force: true });
     if (choice === 'extra') await reloadFromGitHub();
   }
+}
+
+// "/assets/uploads/a.webp" on the site is "public/assets/uploads/a.webp" in the repository.
+const toRepoPath = (path) => `public${path}`;
+const toSitePath = (path) => path.slice('public'.length);
+
+/**
+ * Takes out of `settings` the photos that are neither on the site nor waiting to be uploaded (an older version or
+ * a backup may still show photos that were deleted since). Returns a sentence about it for the toast, or ''.
+ */
+async function dropDeletedPhotos(settings) {
+  const files = await app.gh.listFiles(UPLOADS_DIR).catch(() => null);
+  if (!files) return '';
+  const present = new Set(files.map(toSitePath));
+  const gone = [...usedUploads(settings)].filter((path) => !present.has(path) && !app.uploads.has(path));
+  dropUploads(settings, gone);
+  return gone.length ? ` Fotografije, ki so bile medtem izbrisane s strani, so izpuščene (${gone.length}).` : '';
 }
 
 async function reloadFromGitHub() {
@@ -1022,10 +1058,12 @@ async function loadVersion(sha) {
   }
   try {
     const file = await app.gh.readFile(SETTINGS_PATH, sha);
+    const settings = normalizeSettings(JSON.parse(file.text));
+    const dropped = await dropDeletedPhotos(settings);
     remember();
-    app.settings = normalizeSettings(JSON.parse(file.text));
+    app.settings = settings;
     changed();
-    toast('Starejša različica je naložena. Preverite predogled, nato jo obnovite z gumbom Objavi.');
+    toast(`Starejša različica je naložena.${dropped} Preverite predogled, nato jo obnovite z gumbom Objavi.`);
     app.goto('overview');
   } catch (error) {
     toast(explain(error), 'error');
@@ -1048,11 +1086,13 @@ async function importJson(file) {
     const data = JSON.parse(await file.text());
     const choice = await confirmDialog({ title: 'Uvozim te nastavitve?', body: 'Zamenjajo, kar je v urejevalniku. Na spletu se nič ne spremeni, dokler ne objavite.', confirm: 'Uvozi' });
     if (choice !== 'ok') return;
+    const settings = normalizeSettings(data);
+    const dropped = await dropDeletedPhotos(settings);
     remember();
-    app.settings = normalizeSettings(data);
+    app.settings = settings;
     changed();
     renderPanel();
-    toast('Nastavitve so uvožene. Preverite predogled in objavite.');
+    toast(`Nastavitve so uvožene.${dropped} Preverite predogled in objavite.`);
   } catch (error) {
     toast(error instanceof SyntaxError ? 'To ni veljavna datoteka JSON.' : error.message, 'error');
   }

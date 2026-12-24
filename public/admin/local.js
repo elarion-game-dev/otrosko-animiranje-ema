@@ -44,8 +44,14 @@ export class LocalRepo {
     return this.request(`file?path=${encodeURIComponent(path)}`);
   }
 
+  // Unused photos stay in the folder here: `git status` shows them, and they are yours to delete before a push.
   commit({ files, expect }) {
     return this.request('commit', { method: 'POST', body: JSON.stringify({ files, expect }) });
+  }
+
+  /** Unknown in local mode (see GitHub.listFiles). */
+  async listFiles() {
+    return null;
   }
 
   // Versions live in git here: `git log content/site.json`.

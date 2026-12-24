@@ -728,6 +728,108 @@ await test('security.txt only on a domain of its own, with a valid Expires', () 
   assert.match(txt, /^Canonical: https:\/\/www\.example\.si\/\.well-known\/security\.txt$/m);
 });
 
+await test('The public script keeps nothing in the browser, as the privacy policy says', async () => {
+  const script = await readFile(new URL('../public/assets/js/site.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(script, /localStorage|sessionStorage|indexedDB|document\.cookie|cookieStore|caches\.|serviceWorker/);
+  const policy = site(DEFAULT_SETTINGS);
+  assert.ok(policy['zasebnost/index.html'].includes('v vaš brskalnik ne shranjuje ničesar'));
+  assert.ok(policy['en/privacy/index.html'].includes('stores nothing in your browser'));
+});
+
+await test('Uploaded photos: the ones in use are found, their copies kept, the rest let go', async () => {
+  const { UPLOADS_DIR, dropUploads, photoCount, uploadKeeper, usedUploads } = await import('../public/admin/uploads.js');
+  const u = (name) => `${UPLOADS_DIR}/${name}`;
+  const none = { sl: '', en: '', hr: '', sr: '' };
+  const s = structuredClone(DEFAULT_SETTINGS);
+  s.about.photo = '/assets/uploads/ema-k3j2.webp';
+  s.gallery.images = [{ src: '/assets/uploads/torta-a1b2.webp', alt: none, caption: none }, { src: '/assets/uploads/baloni-c3d4.webp', alt: none, caption: none }];
+  s.about.text = { ...s.about.text, sl: 'Več na [fotografiji](/assets/uploads/v-povezavi-e5f6.webp).', en: 'See /assets/uploads/v-stavku-g7h8.jpg.' };
+  const n = normalizeSettings(s);
+  assert.deepEqual([...usedUploads(n)].sort(), ['/assets/uploads/baloni-c3d4.webp', '/assets/uploads/ema-k3j2.webp', '/assets/uploads/torta-a1b2.webp'], 'picture fields only; sample photos are not uploads');
+
+  const keep = uploadKeeper(JSON.stringify(n));
+  for (const name of ['ema-k3j2.webp', 'ema-k3j2-480w.webp', 'ema-k3j2-128w.avif', 'ema-k3j2.avif', 'v-povezavi-e5f6.webp', 'v-stavku-g7h8.jpg', 'v-stavku-g7h8-320w.jpg', '.gitkeep', 'opombe.txt']) {
+    assert.ok(keep(u(name)), `${name} stays`);
+  }
+  for (const name of ['stara-z9y8.webp', 'stara-z9y8-320w.webp', 'ema-k3j.webp', 'ema-k3j2x.jpg', 'ema.png']) assert.ok(!keep(u(name)), `${name} goes`);
+  assert.equal(photoCount([u('stara-z9y8.webp'), u('stara-z9y8-320w.webp'), u('stara-z9y8-480w.webp'), u('druga-q1w2.jpg')]), 2, 'copies are not counted as photos');
+
+  const dropped = dropUploads(structuredClone(n), ['/assets/uploads/torta-a1b2.webp', '/assets/uploads/ema-k3j2.webp']);
+  assert.equal(dropped.about.photo, '');
+  assert.deepEqual(dropped.gallery.images.map((i) => i.src), ['/assets/uploads/baloni-c3d4.webp']);
+  assert.equal(dropped.hero.photo, n.hero.photo, 'other pictures are left alone');
+  assert.deepEqual(normalizeSettings(dropped), dropped, 'still valid settings');
+});
+
+// The editor only runs in a browser against GitHub, so its commits are checked against a stand-in for the API.
+await test('Editor commits: no-reply author, unused photos deleted, missing photos refused', async () => {
+  const { GitHub, MissingError } = await import('../public/admin/github.js');
+  const { UPLOADS_DIR, uploadKeeper } = await import('../public/admin/uploads.js');
+  const u = (name) => `${UPLOADS_DIR}/${name}`;
+  const state = { tree: [], truncated: false, posted: null, commit: null, moved: false };
+  const reply = (data) => new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, { method = 'GET', body, headers } = {}) => {
+    const { origin, pathname } = new URL(url);
+    assert.equal(origin, 'https://api.github.com', 'the token only ever goes to GitHub');
+    assert.equal(headers.Authorization, 'Bearer secret-token');
+    const path = pathname.replace('/repos/owner/site', '');
+    const sent = body ? JSON.parse(body) : null;
+    if (path === '/user') return reply({ id: 42, login: 'ema-test', name: 'Ema Novak', email: 'private.address@example.com' });
+    if (path === '/git/ref/heads/main') return reply({ object: { sha: 'head' } });
+    if (path === '/git/commits/head') return reply({ tree: { sha: 'tree0' } });
+    if (path === '/contents/content/site.json') return reply({ sha: 'settings0' });
+    if (path === '/git/trees/tree0') return reply({ truncated: state.truncated, tree: [{ path: 'public/assets/uploads', type: 'tree' }, ...state.tree.map((p) => ({ path: p, type: 'blob' }))] });
+    if (path === '/git/blobs' && method === 'POST') return reply({ sha: `blob-${sent.content.length}` });
+    if (path === '/git/trees' && method === 'POST') return (state.posted = sent), reply({ sha: 'tree1' });
+    if (path === '/git/commits' && method === 'POST') return (state.commit = sent), reply({ sha: 'commit1' });
+    if (path === '/git/refs/heads/main' && method === 'PATCH') return (state.moved = true), reply({});
+    throw new Error(`unexpected request: ${method} ${path}`);
+  };
+  try {
+    const gh = new GitHub({ token: 'secret-token', owner: 'owner', repo: 'site', branch: 'main' });
+    const json = JSON.stringify({ about: { photo: '/assets/uploads/ema-k3j2.webp' }, gallery: { images: [{ src: '/assets/uploads/torta-a1b2.webp' }] } });
+    const publish = () =>
+      gh.commit({
+        message: 'Urejanje',
+        files: [{ path: 'content/site.json', content: json, encoding: 'utf-8' }, { path: u('torta-a1b2.webp'), content: 'AAAA', encoding: 'base64' }],
+        expect: { path: 'content/site.json', sha: 'settings0' },
+        folder: { dir: UPLOADS_DIR, needs: [u('ema-k3j2.webp'), u('torta-a1b2.webp')], keep: uploadKeeper(json) },
+      });
+    const deletions = () => state.posted.tree.filter((entry) => entry.sha === null).map((entry) => entry.path).sort();
+
+    state.tree = ['content/site.json', 'public/assets/img/sample/hero-play.webp', u('.gitkeep'), u('ema-k3j2.webp'), u('ema-k3j2-480w.webp'), u('stara-z9y8.webp'), u('stara-z9y8-320w.webp')];
+    const first = await publish();
+    assert.deepEqual(state.commit.author, { name: 'ema-test', email: '42+ema-test@users.noreply.github.com' });
+    assert.equal(state.commit.committer, undefined, 'GitHub then uses the author as the committer');
+    assert.ok(!JSON.stringify(state.commit).includes('private.address'), 'the account email never reaches a commit');
+    assert.deepEqual(deletions(), [u('stara-z9y8-320w.webp'), u('stara-z9y8.webp')], 'only the unused photo and its copy are deleted');
+    assert.deepEqual([...first.removed].sort(), deletions());
+    assert.equal(state.posted.tree.filter((entry) => entry.sha !== null).length, 2, 'the settings and the new photo are written');
+    assert.ok(state.moved);
+
+    // A photo the settings show is not in the repository (deleted earlier, brought back by Undo): nothing is committed.
+    state.tree = state.tree.filter((p) => p !== u('ema-k3j2.webp'));
+    Object.assign(state, { posted: null, commit: null, moved: false });
+    await assert.rejects(publish(), (error) => error instanceof MissingError && error.paths.join() === u('ema-k3j2.webp'));
+    assert.ok(!state.posted && !state.commit && !state.moved, 'a refused publish changes nothing');
+
+    // GitHub cut the listing short: publish, but delete nothing on a guess.
+    state.truncated = true;
+    assert.deepEqual((await publish()).removed, []);
+    assert.deepEqual(deletions(), []);
+
+    // Other commits (the password file) leave the photos alone and carry the same author.
+    Object.assign(state, { truncated: false, posted: null, commit: null });
+    const other = await gh.commit({ message: 'Novo geslo', files: [{ path: 'public/admin/access.json', content: '{}', encoding: 'utf-8' }] });
+    assert.deepEqual(other.removed, []);
+    assert.deepEqual(deletions(), []);
+    assert.equal(state.commit.author.email, '42+ema-test@users.noreply.github.com');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
 await test('content/site.json renders', async () => {
   const committed = normalizeSettings(JSON.parse(await readFile(new URL('../content/site.json', import.meta.url), 'utf8')));
   const files = renderSite(committed, { version: 'v' });

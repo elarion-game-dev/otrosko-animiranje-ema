@@ -80,7 +80,11 @@ V slogu urejevalnikov Elarion in Urban & Monika: meni na levi, nastavitve na sre
 - *Razveljavi* pri vsakem spremenjenem polju, Ctrl+Z / Ctrl+Shift+Z, *Zavrzi*, Ctrl+S za objavo.
 - *Objavi* naredi en commit (`content/site.json` in naložene slike). Stran je na spletu približno minuto kasneje;
   urejevalnik pokaže stanje objave.
-- *Zgodovina* naloži katero koli prejšnjo objavo; *Varnostna kopija* prenese ali uvozi vse nastavitve.
+- Fotografija, ki je stran ne uporablja več (odstranjena ali zamenjana), se ob objavi izbriše iz
+  `public/assets/uploads/` skupaj s pomanjšanimi kopijami, zato na starem naslovu ni več dosegljiva. V to mapo
+  zato ne dajajte datotek ročno: kar ni v nastavitvah, ob naslednji objavi izgine.
+- *Zgodovina* naloži katero koli prejšnjo objavo; *Varnostna kopija* prenese ali uvozi vse nastavitve. Izbrisane
+  fotografije se s tem ne vrnejo (tudi z Ctrl+Z po objavi ne): urejevalnik jih izpusti in to pove.
 
 ### Prijava
 
@@ -131,14 +135,14 @@ poskusi na minuto.
 | | |
 |---|---|
 | Content Security Policy | Stroga na vsaki strani: `default-src 'none'`, skripte, slogi, pisave in slike samo s te strani, povezava samo do izbrane storitve za obrazec. Brez `unsafe-inline` in brez slogov v vrstici. |
-| Sledenje | Brez piškotkov, analitike, oglasov in skript tretjih oseb, zato pasica za piškotke ni potrebna. |
+| Sledenje | Brez piškotkov, analitike, oglasov in skript tretjih oseb. Stran v brskalnik ne shrani ničesar (tudi `sessionStorage` ne; `npm test` to preverja), zato pasica za piškotke ni potrebna. |
 | Tretje osebe | Pisave in slike so na tej strani (slike je treba naložiti; zunanji naslovi slik se zavrnejo). |
-| Fotografije | Naložene slike se v brskalniku pomanjšajo in ponovno kodirajo, kar odstrani EXIF/GPS. SVG ni dovoljen. Urejevalnik opozarja na soglasje staršev. |
+| Fotografije | Naložene slike se v brskalniku pomanjšajo in ponovno kodirajo, kar odstrani EXIF/GPS. SVG ni dovoljen. Urejevalnik opozarja na soglasje staršev. Odstranjena fotografija se ob objavi izbriše s strani. V zgodovini javnega repozitorija pa ostane: za popoln izbris je treba prepisati zgodovino ali stran gostiti iz zasebnega repozitorija. |
 | Politika zasebnosti | Samodejno v treh jezikih: upravljavec, obrazec, otroci, fotografije, gostovanje, obdelovalci, prenosi izven EU, hramba, pravice, Informacijski pooblaščenec. Predloga, ne pravni nasvet. |
 | Podatki o podjetju | Polja za naziv, naslov, matično, davčno številko in ID za DDV (ZEPT); prikažejo se v nogi. |
 | Iskalniki | Privzeto `noindex`, dokler lastnica ne potrdi, da so besedila končana (*SEO in deljenje*). |
 | Vhodni podatki | Vse nastavitve gredo skozi en normalizator (dolžine, barve, URL-ji, izbire), ves izpis je ubežen. `npm test` vsako polje napade z zlonamernim vnosom. |
-| Urejevalnik | Brez baze gesel. Dostop je žeton, omejen na ta repozitorij; urejevalnik se pogovarja samo z `api.github.com`, ne deluje v okvirju (iframe) in je `noindex`. |
+| Urejevalnik | Brez baze gesel. Dostop je žeton, omejen na ta repozitorij; urejevalnik se pogovarja samo z `api.github.com`, ne deluje v okvirju (iframe) in je `noindex`. Objave podpiše z naslovom `…@users.noreply.github.com`, da e-naslov računa ne pride v javno zgodovino. |
 | Dobavna veriga | Brez odvisnosti npm. GitHub Actions so pripeti na commit SHA, posodablja jih Dependabot. |
 | Repozitorij | Iskanje skrivnosti z zaščito ob pushu, opozorila Dependabot, zasebno prijavljanje ranljivosti (`SECURITY.md`), pravilo, ki prepove force push in brisanje veje `main`. Na lastni domeni še `/.well-known/security.txt`. |
 | Glave HTTP | GitHub Pages ne dovoli lastnih glav (`frame-ancestors`, `Permissions-Policy` …), zato je CSP v `<meta>`, urejevalnik pa se v okvirju ustavi sam. Za polne glave: lastna domena prek Cloudflara ali gostovanje z datoteko `_headers`. |

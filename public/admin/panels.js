@@ -551,7 +551,7 @@ function gallery(app) {
     head('Utrinki (galerija)', 'Fotografije kot polaroidke na steni, s pripisom v ročni pisavi. Na spletu se odprejo v velikem pogledu.'),
     samples
       ? note(`${samples === 1 ? 'Ena fotografija je vzorčna' : `${samples} fotografije so vzorčne`} (brezplačne iz zbirk Pexels in Unsplash). Niso z vaših zabav, zato jih zamenjajte s svojimi, preden stran pokažete strankam.`, 'warn')
-      : note('Objavite samo fotografije, za katere imate soglasje staršev. Če kdo soglasje prekliče, sliko odstranite in objavite.', 'warn'),
+      : note('Objavite samo fotografije, za katere imate soglasje staršev. Če kdo soglasje prekliče, sliko odstranite in objavite: s tem se izbriše tudi s strani.', 'warn'),
     sectionHead(app, 'gallery'),
     card(
       'Slike',

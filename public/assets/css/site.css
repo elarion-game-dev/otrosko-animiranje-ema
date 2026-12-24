@@ -481,6 +481,11 @@ fieldset.field { border: 0; margin: 0; padding: 0; }
 .privacy { color: var(--ink-2); font-size: .92rem; font-weight: 700; text-align: center; }
 .form .btn-submit { justify-self: center; min-width: min(100%, 320px); }
 .form-status:empty { display: none; }
+.mail-help { display: grid; gap: 12px; justify-items: center; text-align: center; background: var(--sage-50); border-radius: var(--radius-sm); padding: 28px 24px; }
+.mail-help:focus { outline: none; }
+.mail-help h3 { font-size: calc(1.6rem * var(--heading-scale, 1)); }
+.mail-help p { color: var(--ink-2); overflow-wrap: anywhere; }
+.mail-help .field { justify-self: stretch; }
 .form-status { text-align: center; font-weight: 800; color: var(--ink-2); }
 .form-status[data-tone="error"] { display: flex; gap: 10px; align-items: flex-start; justify-content: center; background: color-mix(in srgb, var(--danger) 10%, var(--card)); color: var(--ink); border-radius: 12px; padding: 16px 18px; }
 .form:focus { outline: none; }

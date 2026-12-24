@@ -72,15 +72,20 @@ export function isPhone(value) {
 
 /**
  * International digits for tel:, WhatsApp and Viber links. Slovenian numbers written without a country
- * code ("041 123 456") get +386.
+ * code ("041 123 456", or "41 123 456" without the 0) get 386. The 0 that is only dialled inside the country
+ * goes: "+386 (0)41 123 456" and "+386 041 123 456" are both 386 41 123 456.
  */
-export function phoneDigits(value, defaultCountry = '386') {
+export function phoneDigits(value) {
   const v = String(value ?? '').trim();
   if (!isPhone(v)) return '';
   const digits = v.replace(/\D/g, '');
-  if (v.startsWith('+')) return digits;
-  if (digits.startsWith('00')) return digits.slice(2);
-  if (digits.startsWith('0')) return defaultCountry + digits.slice(1);
+  const international = v.startsWith('+') ? 0 : digits.startsWith('00') ? 2 : -1;
+  if (international >= 0) {
+    // Other countries only lose a 0 written in brackets: in Italy, for one, the plain 0 is part of the number.
+    return v.replace(/\(0\)/, '').replace(/\D/g, '').slice(international).replace(/^3860/, '386');
+  }
+  if (digits.startsWith('0')) return `386${digits.slice(1)}`;
+  if (digits.length === 8) return `386${digits}`;
   return digits;
 }
 

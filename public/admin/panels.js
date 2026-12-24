@@ -38,7 +38,7 @@ import {
 } from '../assets/lib/themes.mjs';
 import { i18nFields, isEmail, isPhone, safeUrl } from '../assets/lib/util.mjs';
 import { MIN_PASSWORD, passwordProblem, suggestPassword } from './access.js';
-import { card, code, color, confirmDialog, h, icon, iconPicker, image, link, note, range, repeater, sectionList, segmented, select, steps, text, toggle } from './ui.js';
+import { card, code, color, confirmDialog, h, icon, iconPicker, image, link, note, range, repeater, sectionList, segmented, select, steps, text, toast, toggle } from './ui.js';
 
 const httpsOnly = (v) => (safeUrl(v, { allowMailto: false, allowRelative: false }).startsWith('https://') ? '' : 'Vpišite celoten naslov, ki se začne s https://.');
 const linkCheck = (v) => (safeUrl(v) ? '' : 'Vpišite celoten naslov (https://…), povezavo mailto: ali pot, kot je /zasebnost/.');
@@ -534,17 +534,21 @@ function gallery(app) {
     files.value = '';
     if (!chosen.length) return;
     const room = LIMITS.gallery - app.get('gallery.images').length;
-    const list = [...app.get('gallery.images')];
+    const added = [];
     let n = 0;
     for (const file of chosen.slice(0, room)) {
       status.textContent = `Obdelujem ${++n} od ${Math.min(chosen.length, room)} …`;
       try {
-        list.push({ src: await app.upload(file, { maxWidth: 1800, maxHeight: 1800, name: 'galerija' }), alt: t4(''), caption: t4('') });
+        added.push({ src: await app.upload(file, { maxWidth: 1800, maxHeight: 1800, name: 'galerija' }), alt: t4(''), caption: t4('') });
       } catch (error) {
-        status.textContent = error.message;
+        toast(`${file.name}: ${error.message}`, 'error');
       }
     }
-    app.set('gallery.images', list);
+    status.textContent = '';
+    // The gallery as it is now: photos may have been moved, edited or removed in the meantime.
+    const images = app.get('gallery.images');
+    if (!added.length || !images) return;
+    app.set('gallery.images', [...images, ...added].slice(0, LIMITS.gallery));
     app.rerender();
   });
   return [
@@ -659,7 +663,7 @@ function contact(app) {
 const PROVIDER_GUIDES = {
   mailto: (app) => [
     'Ko obiskovalec pritisne Pošlji, se mu odpre e-poštni program (Gmail, Outlook, Pošta na telefonu …) s pripravljenim sporočilom na vaš naslov. Nobena registracija ni potrebna.',
-    'Slabost: sporočilo mora obiskovalec poslati sam, na računalnikih brez nastavljene e-pošte pa ne deluje. Za zanesljivejše prejemanje izberite Formspree.',
+    'Slabost: sporočilo mora obiskovalec poslati sam. Če se mu e-poštni program ne odpre, ga mora kopirati in vam ga poslati drugače. Za zanesljivejše prejemanje izberite Formspree.',
     app.get('contact.email') ? `Povpraševanja bodo prišla na ${app.get('contact.email')}.` : 'Najprej pod Kontakt vpišite svojo e-pošto.',
   ],
   formspree: (app) => [
@@ -846,10 +850,8 @@ function appearance(app) {
   const colorField = ([key, label]) =>
     color(app, `theme.colors.${key}`, {
       label,
-      onChange: () => {
-        app.set('theme.preset', 'custom');
-        updateReport();
-      },
+      also: { 'theme.preset': 'custom' },
+      onChange: updateReport,
     });
   const rainbowKeys = new Set(RAINBOW);
 
@@ -1043,7 +1045,7 @@ function seo(app) {
     card(
       'Naslov spletne strani',
       null,
-      text(app, 'site.url', { label: 'Naslov', type: 'url', validate: httpsOnly, mono: true, help: 'Spremenite ob selitvi na lastno domeno (npr. https://www.ema-animacije.si). Vse povezave na strani se prilagodijo same.' })
+      text(app, 'site.url', { label: 'Naslov', type: 'url', validate: httpsOnly, mono: true, help: 'Spremenite ob selitvi na lastno domeno (npr. https://www.ema-animacije.si), vendar šele, ko je domena že povezana (na GitHubu: Settings → Pages → Custom domain). Vse povezave na strani se prilagodijo same.' })
     ),
   ];
 }

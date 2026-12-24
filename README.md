@@ -132,7 +132,7 @@ Stran je statična, zato obrazec pošilja na enega od teh načinov (nastavi se v
 
 | Način                         | Kako deluje                                                                                  |
 | ----------------------------- | -------------------------------------------------------------------------------------------- |
-| E-poštni program obiskovalca  | Privzeto. Odpre obiskovalčev e-poštni program s pripravljenim sporočilom. Brez registracije. |
+| E-poštni program obiskovalca  | Privzeto. Odpre obiskovalčev e-poštni program s pripravljenim sporočilom. Če se ne odpre, lahko sporočilo kopira. Brez registracije. |
 | **Formspree** (priporočeno)   | Sporočilo gre iz brskalnika na Formspree, ta ga pošlje na vaš e-naslov. Brezplačni paket ima mesečno omejitev. |
 | Druga storitev / lasten strežnik | Poljuben naslov `https://` (npr. Web3Forms ali PHP skripta po selitvi), z enim skritim poljem za ključ. |
 | Brez obrazca                  | Samo telefon, WhatsApp, Viber in e-pošta.                                                     |
@@ -183,7 +183,8 @@ Lokalni način deluje samo z `npm run dev` na 127.0.0.1.
 Vse povezave izhajajo iz naslova strani (*SEO in deljenje → Naslov spletne strani*), zato je selitev preprosta:
 
 1. **Lastna domena na GitHub Pages:** v repozitoriju *Settings → Pages → Custom domain*, nastavite DNS, nato v
-   urejevalniku spremenite naslov strani na `https://www.vasa-domena.si` in objavite.
+   urejevalniku spremenite naslov strani na `https://www.vasa-domena.si` in objavite. Vrstni red je pomemben: dokler
+   domena ne deluje, bi stran ostala brez slik, menija in povezav, zato urejevalnik pred objavo vpraša.
 2. **Drugo gostovanje (statično ali s FTP):** v `.github/workflows/deploy.yml` zamenjajte zadnji korak
    (`deploy-pages`) z nalaganjem mape `dist/` na novo gostovanje (npr. FTP/SFTP akcija s skrivnostmi v
    repozitoriju). Urejevalnik deluje naprej enako: shrani v GitHub, workflow pa objavi na novo gostovanje.
@@ -209,6 +210,7 @@ public/assets/css/site.css   oblikovanje »Vabilo« in animacije
 public/assets/js/site.js     obrazec, meni, animacije ob pomikanju, galerija
 public/assets/img/sample/    vzorčne fotografije in CREDITS.txt
 public/assets/uploads/   slike, naložene v urejevalniku
+.github/workflows/       deploy.yml objavi stran, monthly.yml jo enkrat na mesec zgradi znova (letnica v nogi)
 scripts/                 gradnja, razvojni strežnik, preizkusi
   minify.mjs             slogi in skripta brez opomb in presledkov
   icon-png.mjs           ikone PNG za domači zaslon telefona (180, 192, 512 px), iz barv strani

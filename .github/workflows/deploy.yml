@@ -3,10 +3,7 @@ name: Deploy site
 on:
   push:
     branches: [main]
-  workflow_dispatch:
-  schedule:
-    # Monthly rebuild keeps the year in the footer current.
-    - cron: '17 3 1 * *'
+  workflow_dispatch: # also started by monthly.yml; keep schedules out of this file (the reason is there)
 
 permissions:
   contents: read

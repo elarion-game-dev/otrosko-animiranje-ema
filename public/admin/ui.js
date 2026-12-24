@@ -289,13 +289,14 @@ export function range(app, path, { label, help, min, max, step = 1, unit = '', f
   return withRevert(app, path, wrap(app, label, h('div', { class: 'range-row' }, input, output), { help, id }));
 }
 
-export function color(app, path, { label, onChange } = {}) {
+/** `also`: other settings that change together with the colour, as one step for Undo: { path: value }. */
+export function color(app, path, { label, onChange, also } = {}) {
   const id = nextId();
   const value = app.get(path);
   const picker = h('input', { type: 'color', id, value, class: 'color-swatch', 'aria-label': `${label}: izbira barve` });
   const hex = h('input', { type: 'text', value, class: 'input mono color-hex', maxlength: 7, 'aria-label': `${label}: koda barve`, spellcheck: 'false' });
   const commit = (v) => {
-    app.set(path, v.toLowerCase());
+    app.set(path, v.toLowerCase(), also);
     onChange?.();
   };
   picker.addEventListener('input', () => {
@@ -457,9 +458,13 @@ export function image(app, path, { label, help, upload = {} } = {}) {
     file.value = '';
     if (!chosen) return;
     status.textContent = 'Obdelujem …';
+    // The item this photo is for may move, or be removed, while the photo is being processed.
+    const placeNow = app.follow(path);
     try {
       const sitePath = await app.upload(chosen, { ...upload, name: upload.name ?? label });
-      app.set(path, sitePath);
+      const place = placeNow();
+      if (!place) return toast('Slika ni dodana, ker ste njeno mesto medtem odstranili.', 'error');
+      app.set(place, sitePath);
       showPreview(sitePath);
       status.textContent = 'Pripravljeno (naloži se ob objavi)';
       app.rerender();

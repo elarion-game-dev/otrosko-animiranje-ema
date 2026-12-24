@@ -562,12 +562,10 @@ function enhanceForm(form) {
     return first;
   }
 
-  const done = (title, body) => {
+  const done = () => {
     form.hidden = true;
     $$('.quick, .or, .reach', card).forEach((el) => (el.hidden = true));
     if (!success) return;
-    if (title) $('[data-success-title]', success).textContent = title;
-    if (body) $('[data-success-body]', success).replaceChildren(Object.assign(d.createElement('p'), { textContent: body }));
     success.hidden = false;
     success.focus({ preventScroll: true });
     quiet();
@@ -594,6 +592,35 @@ function enhanceForm(form) {
     }
     return out;
   };
+
+  // Sending by the visitor's own email app: the page can't tell whether one opened. So nothing disappears, and the
+  // message is there to copy.
+  const mailHelp = $('[data-mail-help]', form);
+  const mailText = mailHelp && $('[data-mail-text]', mailHelp);
+  const mailCopy = mailHelp && $('[data-mail-copy]', mailHelp);
+  if (mailHelp) {
+    const copyLabel = mailCopy.textContent;
+    let labelTimer;
+    const refresh = () => {
+      if (!mailHelp.hidden) mailText.value = lines().join('\n');
+    };
+    form.addEventListener('input', refresh);
+    form.addEventListener('change', refresh);
+    mailCopy.addEventListener('click', async () => {
+      refresh(); // buttons elsewhere on the page can change the form without an event
+      try {
+        await navigator.clipboard.writeText(mailText.value);
+      } catch {
+        // No access to the clipboard: the text is selected, ready to be copied by hand.
+        mailText.focus();
+        mailText.select();
+        return;
+      }
+      mailCopy.textContent = mailCopy.dataset.copied;
+      clearTimeout(labelTimer);
+      labelTimer = setTimeout(() => (mailCopy.textContent = copyLabel), 2500);
+    });
+  }
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -628,12 +655,16 @@ function enhanceForm(form) {
 
     if (responds === 'mailto') {
       const to = form.action.replace(/^mailto:/, '');
-      const href = `mailto:${to}?subject=${encodeURIComponent(form.dataset.subject)}&body=${encodeURIComponent(lines().join('\n'))}`;
+      const href = `mailto:${to}?subject=${encodeURIComponent(form.dataset.subject)}&body=${encodeURIComponent(lines().join('\r\n'))}`;
       unbusy();
       say('');
       window.location.href = href;
-      const template = (name) => $(`template[data-mailto-${name}]`, card)?.content.textContent ?? '';
-      return done(template('title'), template('body'));
+      mailText.value = lines().join('\n');
+      mailHelp.hidden = false;
+      mailHelp.focus({ preventScroll: true });
+      quiet();
+      mailHelp.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+      return;
     }
 
     if (responds === 'navigate') {

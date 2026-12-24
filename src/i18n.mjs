@@ -129,10 +129,20 @@ export const UI = {
   mailtoSubject: { sl: 'Povpraševanje s spletne strani', en: 'Enquiry from the website', hr: 'Upit s web stranice', sr: 'Upit sa veb-sajta' },
   mailtoDoneTitle: { sl: 'Še en korak', en: 'One more step', hr: 'Još jedan korak', sr: 'Još jedan korak' },
   mailtoDoneBody: {
-    sl: 'V e-poštnem programu se je odprlo pripravljeno sporočilo. Pošljite ga in odgovorim vam čim prej.',
-    en: 'Your email app has opened with the message ready. Send it, and I will reply as soon as I can.',
-    hr: 'U programu za e-poštu otvorila se pripremljena poruka. Pošaljite je i odgovorit ću vam što prije.', sr: 'U programu za e-poštu otvorila se pripremljena poruka. Pošaljite je i odgovoriću vam što pre.',
+    sl: 'Odpreti bi se moral vaš e-poštni program s pripravljenim sporočilom. Pošljite ga in odgovorim vam čim prej.',
+    en: 'Your email app should have opened with the message ready. Send it, and I will reply as soon as I can.',
+    hr: 'Trebao bi se otvoriti vaš program za e-poštu s pripremljenom porukom. Pošaljite je i odgovorit ću vam što prije.', sr: 'Trebalo bi da se otvori vaš program za e-poštu sa pripremljenom porukom. Pošaljite je i odgovoriću vam što pre.',
   },
+  // The browser can't tell whether an email app opened, so the message can also be copied.
+  mailtoCopyHelp: {
+    sl: 'Se ni odprl? Kopirajte sporočilo in ga pošljite na {email}.',
+    en: "Didn't it open? Copy the message and send it to {email}.",
+    hr: 'Nije se otvorio? Kopirajte poruku i pošaljite je na {email}.', sr: 'Nije se otvorio? Kopirajte poruku i pošaljite je na {email}.',
+  },
+  mailtoOrCall: { sl: 'Lahko me tudi pokličete: {phone}.', en: 'You can also call me: {phone}.', hr: 'Možete me i nazvati: {phone}.', sr: 'Možete i da me pozovete: {phone}.' },
+  mailtoMessage: { sl: 'Vaše sporočilo', en: 'Your message', hr: 'Vaša poruka', sr: 'Vaša poruka' },
+  mailtoCopy: { sl: 'Kopiraj sporočilo', en: 'Copy the message', hr: 'Kopiraj poruku', sr: 'Kopiraj poruku' },
+  mailtoCopied: { sl: 'Kopirano', en: 'Copied', hr: 'Kopirano', sr: 'Kopirano' },
   formClosed: {
     sl: 'Obrazec trenutno ni na voljo. Pokličite me ali mi pišite.',
     en: 'The form is not available right now. Please call or email me.',

@@ -10,7 +10,7 @@
 
 import { HR_FLAG_CHOICES } from './flags.mjs';
 import { BRAND_ICONS, SERVICE_ICONS } from './icons.mjs';
-import { formspreeId, PROVIDER_IDS, resolveProvider } from './providers.mjs';
+import { formspreeId, PROVIDER_IDS, PROVIDERS, resolveProvider } from './providers.mjs';
 import { DEFAULT_TEXT_STYLE, FONT_IDS, PRESETS, TEXT_CASES, TEXT_COLORS, TEXT_ROLES, TEXT_SHADOWS } from './themes.mjs';
 import { clamp, i18nFields, isEmail, isHexColor, isPhone, isPlainObject, LANGS, safeAssetPath, safeUrl } from './util.mjs';
 
@@ -820,6 +820,40 @@ export function normalizeSettings(input) {
 }
 
 // --- helpers for the renderer and the admin ----------------------------------------------
+
+/**
+ * Paths of texts the owner typed that can't be used as they are, such as a mistyped email address or a link without
+ * https://. normalizeSettings() leaves them out, so publishing them would quietly take the contact, the link or the
+ * whole booking form off the site. Fields the editor doesn't show (a link whose button is off or leads elsewhere) don't count.
+ */
+export function invalidFields(raw) {
+  const clean = normalizeSettings(raw);
+  const out = [];
+  const walk = (value, kept, path) => {
+    if (typeof value === 'string') {
+      if (value.trim() && kept === '') out.push(path);
+    } else if (Array.isArray(value)) {
+      value.forEach((item, i) => walk(item, kept?.[i], `${path}.${i}`));
+    } else if (isPlainObject(value)) {
+      if (value.enabled === false && path !== '') return;
+      for (const [key, item] of Object.entries(value)) {
+        if (key === 'url' && 'target' in value && value.target !== 'url') continue;
+        if (path === '' && key === 'form') continue; // checked below, against the chosen service
+        walk(item, kept?.[key], path ? `${path}.${key}` : key);
+      }
+    }
+  };
+  walk(raw, clean, '');
+  // An unusable site address falls back to the default one instead of ''.
+  if (str(obj(raw.site).url, 500).trim() && !httpLink(raw.site.url)) out.push('site.url');
+  const id = clean.form.provider;
+  for (const field of PROVIDERS[id].fields) {
+    const typed = str(obj(raw.form?.[id])[field.key], 500).trim();
+    const value = id === 'formspree' ? formspreeId(typed) : typed;
+    if (value && !field.pattern.test(value)) out.push(`form.${id}.${field.key}`);
+  }
+  return out;
+}
 
 /** Languages shown on the live site, Slovenian first. */
 export function enabledLangs(settings) {

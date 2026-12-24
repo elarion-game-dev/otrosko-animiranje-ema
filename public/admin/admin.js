@@ -6,11 +6,12 @@
 import { DEPLOY, VERSION } from '../assets/lib/deploy.mjs';
 import { ANCHORS, LANG_INFO, pagePath } from '../assets/lib/i18n.mjs';
 import { pageForPath, previewPages, renderPage, themeExtras } from '../assets/lib/render.mjs';
-import { DEFAULT_SETTINGS, missingTranslations, normalizeSettings } from '../assets/lib/settings.mjs';
+import { DEFAULT_SETTINGS, invalidFields, missingTranslations, normalizeSettings } from '../assets/lib/settings.mjs';
 import { FONTS, PRESETS, PRESET_KEYS, fontFaces, fontStack, themeCss } from '../assets/lib/themes.mjs';
 import { getPath, LANGS, renditionPath, renditionWidths, setPath, slugify } from '../assets/lib/util.mjs';
 import { decryptToken, encryptToken, loadAccess } from './access.js';
 import { ConflictError, GitHub, MissingError } from './github.js';
+import { followPath, giveKeys, pathIn } from './lists.js';
 import { LocalRepo, localAvailable } from './local.js';
 import { PANELS, panelForPath } from './panels.js';
 import { LANG_CODES, confirmDialog, h, icon, toast } from './ui.js';
@@ -51,7 +52,9 @@ const app = {
   remembered: false,
   access: null,
   settings: null,
+  // What is published: the file's text, and the same settings with keys on their list items (see lists.js).
   savedJson: '',
+  saved: null,
   fileSha: '',
   uploads: new Map(),
   blobUrls: new Map(),
@@ -65,18 +68,24 @@ const app = {
   publishing: false,
 
   get: (path) => getPath(app.settings, path),
-  set(path, value) {
+  /** `also`: other settings that change with this one, as one step for Undo: { path: value }. */
+  set(path, value, also = {}) {
     remember(path);
     setPath(app.settings, path, value);
+    for (const [other, v] of Object.entries(also)) setPath(app.settings, other, v);
     changed();
   },
   /** Put one setting back to its published value. */
   revert(path) {
+    const published = pathIn(path, app.settings, app.saved);
+    if (published === null) return;
     lastEdit = { path: '', time: 0 };
-    app.set(path, structuredClone(getPath(savedSettings(), path)));
+    app.set(path, structuredClone(getPath(app.saved, published)));
     lastEdit = { path: '', time: 0 };
     app.rerender();
   },
+  /** For work that takes a while: a function that says where this setting is by then (see lists.js). */
+  follow: (path) => followPath(path, () => app.settings),
   normalized: () => normalizeSettings(app.settings),
   rerender: () => renderPanel(),
   goto(id, { follow = true } = {}) {
@@ -164,7 +173,13 @@ function updateReverts() {
   const saved = savedSettings();
   for (const button of buttons) {
     const path = button.dataset.revert;
-    const before = getPath(saved, path);
+    // List items are compared with the same item, wherever it was. A new one has nothing to go back to.
+    const published = pathIn(path, app.settings, app.saved);
+    if (published === null) {
+      button.hidden = true;
+      continue;
+    }
+    const before = getPath(saved, published);
     const differs = JSON.stringify(getPath(now, path)) !== JSON.stringify(before);
     button.hidden = !differs;
     if (differs) button.title = before === undefined ? 'Odstrani: to še ni bilo objavljeno' : `Nazaj na objavljeno${typeof before === 'object' ? '' : `: ${String(before).slice(0, 60) || '(prazno)'}`}`;
@@ -383,7 +398,7 @@ async function open(gh, { token, remembered }) {
   const [user] = await Promise.all([gh.user(), gh.repository()]);
   const file = await gh.readFile(SETTINGS_PATH);
   const settings = normalizeSettings(JSON.parse(file.text));
-  Object.assign(app, { gh, user, token, remembered, local: Boolean(gh.local), fileSha: file.sha, savedJson: serialize(settings), settings: structuredClone(settings) });
+  Object.assign(app, { gh, user, token, remembered, local: Boolean(gh.local), fileSha: file.sha, savedJson: serialize(settings), saved: giveKeys(settings), settings: structuredClone(settings) });
   showWorkspace();
   refreshDeployStatus();
 }
@@ -402,7 +417,7 @@ function signOut() {
     // ignore
   }
   for (const url of app.blobUrls.values()) URL.revokeObjectURL(url);
-  Object.assign(app, { gh: null, user: null, token: '', settings: null, savedJson: '', fileSha: '' });
+  Object.assign(app, { gh: null, user: null, token: '', settings: null, savedJson: '', saved: null, fileSha: '' });
   app.uploads.clear();
   app.blobUrls.clear();
   undoStack.length = 0;
@@ -606,7 +621,7 @@ async function discard() {
   if (choice !== 'ok') return;
   remember();
   // Pending uploads are kept: Undo can bring back the settings that use them.
-  app.settings = JSON.parse(app.savedJson);
+  app.settings = structuredClone(app.saved);
   changed();
   renderPanel();
 }
@@ -652,11 +667,14 @@ function renderPreview() {
   next.onload = () => {
     const doc = next.contentDocument;
     wirePreview(doc);
-    const anchor = pendingAnchor && doc.getElementById(pendingAnchor);
-    if (anchor) anchor.scrollIntoView();
-    else next.contentWindow.scrollTo(0, scrollY);
-    pendingAnchor = '';
+    // A hidden frame has no layout and ignores scrolling, so it is shown first. All of this happens before the
+    // browser paints again, so the page never flashes at its top.
     next.hidden = false;
+    void next.offsetHeight;
+    const anchor = pendingAnchor && doc.getElementById(pendingAnchor);
+    if (anchor) anchor.scrollIntoView({ behavior: 'instant' });
+    else next.contentWindow.scrollTo({ top: scrollY, behavior: 'instant' });
+    pendingAnchor = '';
     current.hidden = true;
     activeFrame = 1 - activeFrame;
     if (themeUrl) URL.revokeObjectURL(themeUrl);
@@ -731,7 +749,7 @@ function setPreviewPage(page, anchor = '') {
   }
   app.previewPage = page;
   pendingAnchor = anchor;
-  ui.frames[activeFrame].contentWindow?.scrollTo(0, 0);
+  ui.frames[activeFrame].contentWindow?.scrollTo({ top: 0, behavior: 'instant' });
   renderPreview();
 }
 
@@ -869,8 +887,35 @@ function commitMessage(before, after, uploads) {
   return `Urejanje: ${what}${uploads ? ` (+${uploads} ${uploads === 1 ? 'slika' : uploads === 2 ? 'sliki' : uploads < 5 ? 'slike' : 'slik'})` : ''}`;
 }
 
+/**
+ * False when a contact or a link is mistyped: published like that, it would disappear from the site (or take the
+ * booking form with it). Opens the field, which says what is wrong with it.
+ */
+function fieldsAreValid() {
+  const [path] = invalidFields(app.settings);
+  if (!path) return true;
+  editField(path);
+  const label = ui.editor.querySelector(`[data-path="${CSS.escape(path)}"]`)?.closest('.field')?.querySelector('.field-label')?.textContent;
+  toast(`Ni objavljeno: polje ${label ? `»${label}« ` : ''}ni pravilno izpolnjeno. Popravite ga ali ga izpraznite.`, 'error');
+  return false;
+}
+
+/** Asks before the site moves to another address: until that address works, the pages can't find their files. */
+async function addressIsReady(settings) {
+  const address = settings.site.url;
+  if (address === savedSettings().site.url || address === SITE_ROOT) return true;
+  const choice = await confirmDialog({
+    title: 'Ali novi naslov že deluje?',
+    body: `Stran bo po objavi delovala samo na ${address}. Če domena še ni povezana (na GitHubu: Settings → Pages → Custom domain), bo do takrat ostala brez slik, menija in delujočih povezav.`,
+    confirm: 'Naslov deluje, objavi',
+    danger: true,
+  });
+  return choice === 'ok';
+}
+
 async function publish({ force = false } = {}) {
-  if (app.publishing || !isDirty()) return;
+  if (app.publishing || !fieldsAreValid() || !isDirty()) return;
+  if (!(await addressIsReady(app.normalized())) || app.publishing) return;
   const normalized = app.normalized();
   const json = serialize(normalized);
   const uploads = [...app.uploads].filter(([sitePath]) => json.includes(JSON.stringify(sitePath)));
@@ -881,6 +926,7 @@ async function publish({ force = false } = {}) {
 
   let conflict = false;
   let gone = [];
+  const saved = giveKeys(structuredClone(normalized), app.settings);
   app.publishing = true;
   ui.publish.classList.add('is-loading');
   updateStatus();
@@ -894,10 +940,11 @@ async function publish({ force = false } = {}) {
     });
     app.fileSha = blobs[SETTINGS_PATH];
     app.savedJson = json;
+    app.saved = saved;
     for (const [sitePath] of uploads) app.uploads.delete(sitePath);
     // Edits made while publishing stay in the editor as unpublished changes.
     if (serialize(app.normalized()) === json) {
-      app.settings = structuredClone(normalized);
+      app.settings = structuredClone(saved);
       renderPanel();
     } else {
       updateReverts();
@@ -964,7 +1011,7 @@ async function reloadFromGitHub() {
   const file = await app.gh.readFile(SETTINGS_PATH);
   const settings = normalizeSettings(JSON.parse(file.text));
   remember();
-  Object.assign(app, { fileSha: file.sha, savedJson: serialize(settings), settings: structuredClone(settings) });
+  Object.assign(app, { fileSha: file.sha, savedJson: serialize(settings), saved: giveKeys(settings), settings: structuredClone(settings) });
   changed();
   renderPanel();
   toast('Naložena je zadnja objavljena različica.');
@@ -982,6 +1029,7 @@ async function watchDeploy(sha) {
   const watchId = ++deployWatch;
   setDeploy('pending', 'Objavljam na splet …');
   const started = Date.now();
+  let missing = false; // GitHub answered, but knows no deploy of this publish
   while (Date.now() - started < 8 * 60 * 1000 && watchId === deployWatch) {
     await wait(5000);
     let run;
@@ -991,13 +1039,14 @@ async function watchDeploy(sha) {
       if (error.status === 403 || error.status === 404) return setDeploy('unknown', 'Objavljeno · na spletu v ~1 min');
       continue;
     }
+    missing = !run;
     if (!run || watchId !== deployWatch) continue;
     if (run.status === 'completed') {
       return run.conclusion === 'success' ? setDeploy('live', 'Na spletu', run.html_url) : setDeploy('failed', 'Objava ni uspela', run.html_url);
     }
     setDeploy('pending', run.status === 'queued' ? 'V vrsti …' : 'Objavljam na splet …', run.html_url);
   }
-  if (watchId === deployWatch) setDeploy('unknown', 'Objava še teče', `https://github.com/${app.repo.owner}/${app.repo.repo}/actions`);
+  if (watchId === deployWatch) setDeploy(missing ? 'failed' : 'unknown', missing ? 'Objava se ni začela' : 'Objava še teče', `https://github.com/${app.repo.owner}/${app.repo.repo}/actions`);
 }
 
 async function refreshDeployStatus() {

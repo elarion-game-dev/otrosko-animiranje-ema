@@ -930,6 +930,17 @@ function bookingForm(settings, ctx) {
   const action = p.ready ? p.action : '#';
   const mailto = p.responds === 'mailto';
   const subject = `${ui('mailtoSubject', L)} (${settings.site.name})`;
+  const c = settings.contact;
+  const digits = phoneDigits(c.phone);
+  // Shown under the button after a click. The form and the contact tiles stay: nobody can tell whether an email app
+  // opened, so the message must not disappear.
+  const mailHelp = () => `<div class="mail-help full" data-mail-help tabindex="-1" hidden>
+        <h3>${esc(ui('mailtoDoneTitle', L))}</h3>
+        <p>${esc(ui('mailtoDoneBody', L))}</p>
+        <p>${esc(ui('mailtoCopyHelp', L)).replace('{email}', () => `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>`)}${digits ? ` ${esc(ui('mailtoOrCall', L)).replace('{phone}', () => `<a href="tel:+${digits}">${esc(c.phone)}</a>`)}` : ''}</p>
+        <div class="field"><textarea rows="6" readonly aria-label="${esc(ui('mailtoMessage', L))}" data-mail-text></textarea></div>
+        <button class="btn btn-line" type="button" data-mail-copy data-copied="${esc(ui('mailtoCopied', L))}">${esc(ui('mailtoCopy', L))}</button>
+      </div>`;
 
   return `<form class="form" id="book-form" method="post" action="${esc(action)}"${mailto ? ' enctype="text/plain"' : ''} accept-charset="utf-8" data-inquiry data-responds="${p.ready ? p.responds : 'none'}" data-subject="${esc(subject)}"${msgAttrs}${ctx.previewSuccess ? ' hidden' : ''}>
       ${hidden}
@@ -946,12 +957,12 @@ function bookingForm(settings, ctx) {
       ${mailto ? `<p class="privacy full">${esc(ui('mailtoNote', L))}</p>` : ''}
       <button class="btn btn-primary btn-submit full" type="submit"${ed(ctx, 'form.buttonLabel', fm.buttonLabel)}><span class="btn-label">${esc(T(ctx, fm.buttonLabel))}</span>${uiIcon('arrow', 'i i-arrow')}</button>
       <p class="form-status full" role="status" aria-live="polite" data-status></p>
+      ${mailto ? mailHelp() : ''}
     </form>
     <div class="done" data-success${ctx.previewSuccess ? '' : ' hidden'} tabindex="-1">
       <span class="done-mark">${uiIcon('check', 'i')}</span>
-      <h3 data-success-title${ed(ctx, 'form.successTitle', fm.successTitle)}>${esc(T(ctx, fm.successTitle))}</h3>
-      <div class="prose" data-success-body${ed(ctx, 'form.successBody', fm.successBody)}>${markdown(T(ctx, fm.successBody), { base: ctx.base })}</div>
-      ${mailto ? `<template data-mailto-title>${esc(ui('mailtoDoneTitle', L))}</template><template data-mailto-body>${esc(ui('mailtoDoneBody', L))}</template>` : ''}
+      <h3${ed(ctx, 'form.successTitle', fm.successTitle)}>${esc(T(ctx, fm.successTitle))}</h3>
+      <div class="prose"${ed(ctx, 'form.successBody', fm.successBody)}>${markdown(T(ctx, fm.successBody), { base: ctx.base })}</div>
     </div>`;
 }
 

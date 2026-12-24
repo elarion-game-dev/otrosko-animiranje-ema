@@ -10,7 +10,7 @@ import { decryptToken, encryptToken, MIN_PASSWORD, passwordProblem, suggestPassw
 import { markdown } from '../src/markdown.mjs';
 import { resolveProvider } from '../src/providers.mjs';
 import { renderPage, renderSite, typo } from '../src/render.mjs';
-import { DEFAULT_SETTINGS, isSample, missingTranslations, normalizeSettings, placeholders, samplePhotosInUse, setupChecklist, TERMS_DRAFT } from '../src/settings.mjs';
+import { DEFAULT_SETTINGS, invalidFields, isSample, missingTranslations, normalizeSettings, placeholders, samplePhotosInUse, setupChecklist, TERMS_DRAFT } from '../src/settings.mjs';
 import { contrast, contrastReport, CORE_CYRILLIC, CORE_LATIN, FONTS, HAND_FONT, parseRanges, preloadFonts, PRESET_GROUPS, PRESETS, themeColors, themeCss } from '../src/themes.mjs';
 import { inlineStyles } from './build.mjs';
 import { ICON_SIZES, iconPng } from './icon-png.mjs';
@@ -129,6 +129,10 @@ await test('Base path and phone numbers', () => {
   assert.equal(phoneDigits('+386 (41) 123-456'), '38641123456');
   assert.equal(phoneDigits('00385 91 234 5678'), '385912345678');
   assert.equal(phoneDigits('call me'), '');
+  // The 0 that is only dialled inside the country, and a number without it.
+  for (const typed of ['+386 (0)41 123 456', '00386 (0)41 123 456', '+386 041 123 456', '(041) 123-456', '41 123 456', '386 41 123 456']) assert.equal(phoneDigits(typed), '38641123456', typed);
+  assert.equal(phoneDigits('+385 (0)91 234 5678'), '385912345678');
+  assert.equal(phoneDigits('+39 06 1234 5678'), '390612345678', 'an Italian 0 is part of the number');
 });
 
 await test('Markdown escapes HTML, drops unsafe links and prefixes site links', () => {
@@ -326,6 +330,96 @@ await test('Email-app form needs an address, and then only allows mailto:', () =
   assert.match(csp, /connect-src 'none'/);
   assert.match(csp, /form-action 'self' mailto:/);
   assert.match(html, /action="mailto:ema@example\.com" enctype="text\/plain"/);
+});
+
+await test('Email-app form: the message can be copied when no email app opens', () => {
+  const files = site(withContact(DEFAULT_SETTINGS, { email: 'ema@example.com', phone: '041 123 456' }));
+  for (const file of ['index.html', 'en/index.html', 'hr/index.html', 'sr/index.html']) {
+    const help = files[file].match(/<div class="mail-help[\s\S]*?<\/button>/)?.[0] ?? '';
+    assert.ok(help.includes('<a href="mailto:ema@example.com">ema@example.com</a>') && help.includes('<a href="tel:+38641123456">041 123 456</a>'), `${file}: address and number`);
+    assert.ok(help.includes('data-mail-text') && help.includes('data-mail-copy') && !/\{\w+\}/.test(help), `${file}: message and button`);
+  }
+  assert.ok(!site(withContact(DEFAULT_SETTINGS, { email: 'ema@example.com' }))['index.html'].match(/<div class="mail-help[\s\S]*?<\/button>/)[0].includes('tel:'), 'no call link without a number');
+  const service = withContact(DEFAULT_SETTINGS, { email: 'ema@example.com' });
+  service.form = { ...service.form, provider: 'formspree', formspree: { formId: 'abcd1234' } };
+  assert.ok(!site(service)['index.html'].includes('mail-help'), 'a form service sends the message itself');
+});
+
+await test('Mistyped contacts and links are found before they are published', async () => {
+  const committed = normalizeSettings(JSON.parse(await readFile(new URL('../content/site.json', import.meta.url), 'utf8')));
+  assert.deepEqual(invalidFields(committed), []);
+  assert.deepEqual(invalidFields(normalizeSettings(DEFAULT_SETTINGS)), []);
+  const wrong = (change) => {
+    const s = structuredClone(committed);
+    change(s);
+    return invalidFields(s);
+  };
+  assert.deepEqual(wrong((s) => (s.contact.email = 'ema@gmail')), ['contact.email']);
+  assert.deepEqual(wrong((s) => (s.contact.phone = '041 12')), ['contact.phone']);
+  assert.deepEqual(wrong((s) => Object.assign(s.contact, { email: '', phone: ' ' })), [], 'empty is a choice');
+  assert.deepEqual(wrong((s) => (s.socials = [{ platform: 'instagram', url: '', label: '' }, { platform: 'facebook', url: 'facebook.com/ema', label: '' }])), ['socials.1.url']);
+  assert.deepEqual(wrong((s) => (s.site.url = 'www.ema.si')), ['site.url']);
+  assert.deepEqual(wrong((s) => Object.assign(s.hero.primary, { target: 'url', url: 'ema' })), ['hero.primary.url']);
+  assert.deepEqual(wrong((s) => Object.assign(s.hero.primary, { target: 'contact', url: 'ema' })), [], 'a link that is not used');
+  assert.deepEqual(wrong((s) => Object.assign(s.announcement, { enabled: false, target: 'url', url: 'ema' })), [], 'a bar that is off');
+  assert.deepEqual(wrong((s) => Object.assign(s.form, { provider: 'formspree', formspree: { formId: 'x y' } })), ['form.formspree.formId']);
+  assert.deepEqual(wrong((s) => Object.assign(s.form, { provider: 'formspree', formspree: { formId: 'https://formspree.io/f/xyzabcde' } })), []);
+  assert.deepEqual(wrong((s) => Object.assign(s.form, { provider: 'custom', custom: { ...s.form.custom, action: 'http://x.si', providerName: 'X' } })), ['form.custom.action']);
+  assert.deepEqual(wrong((s) => (s.form.custom.action = 'ema')), [], 'a service that is not chosen');
+});
+
+await test('Editor lists: an item is found again after it moved, was copied or published', async () => {
+  const { followPath, giveKeys, pathIn } = await import('../public/admin/lists.js');
+  const saved = giveKeys(normalizeSettings(DEFAULT_SETTINGS));
+  assert.equal(JSON.stringify(normalizeSettings(saved)), JSON.stringify(normalizeSettings(DEFAULT_SETTINGS)), 'keys never reach the published settings');
+  const move = (list, from, to) => list.splice(to, 0, ...list.splice(from, 1));
+
+  let draft = structuredClone(saved);
+  assert.equal(pathIn('faq.items.1.q.sl', draft, saved), 'faq.items.1.q.sl');
+  assert.equal(pathIn('contact.phone', draft, saved), 'contact.phone');
+  assert.equal(pathIn('faq.items', draft, saved), 'faq.items');
+  move(draft.faq.items, 0, 2);
+  draft.faq.items[2].q.sl = 'Popravljeno';
+  assert.equal(pathIn('faq.items.2.q.sl', draft, saved), 'faq.items.0.q.sl', 'moved and edited');
+  assert.equal(pathIn('faq.items.0.q.sl', draft, saved), 'faq.items.1.q.sl');
+  draft.faq.items.unshift({ q: { sl: 'Novo' }, a: { sl: '' } });
+  assert.equal(pathIn('faq.items.0.q.sl', draft, saved), null, 'a new item was never published');
+  move(draft.sections, 0, 3);
+  assert.equal(pathIn('sections.3.heading.sl', draft, saved), 'sections.0.heading.sl');
+  assert.equal(pathIn('sections.3.heading.sl', normalizeSettings(draft), saved), 'sections.0.heading.sl', 'sections are known by their id');
+
+  // Publishing: the new item is in the published settings from now on, also for a draft edited in the meantime.
+  const published = giveKeys(normalizeSettings(draft), draft);
+  move(draft.faq.items, 0, 1);
+  assert.equal(pathIn('faq.items.1.q.sl', draft, published), 'faq.items.0.q.sl');
+
+  // A photo is being processed while the list changes.
+  draft = structuredClone(saved);
+  const start = () => followPath('gallery.images.2.src', () => draft);
+  let now = start();
+  assert.equal(now(), 'gallery.images.2.src');
+  draft.gallery.images = draft.gallery.images.filter((_, i) => i !== 0);
+  assert.equal(now(), 'gallery.images.1.src', 'an item above it was removed');
+  draft = JSON.parse(JSON.stringify(draft));
+  assert.equal(now(), 'gallery.images.1.src', 'undo replaced the draft');
+  now = start();
+  draft.gallery.images = draft.gallery.images.filter((_, i) => i !== 2);
+  assert.equal(now(), null, 'its own item was removed');
+  const blank = () => ({ src: '', alt: { sl: '' }, caption: { sl: '' } });
+  draft.gallery.images = [blank(), blank(), blank()];
+  now = start();
+  draft.gallery.images = draft.gallery.images.slice(0, 2);
+  assert.equal(now(), null, 'another empty item is not mistaken for it');
+  assert.equal(followPath('about.photo', () => draft)(), 'about.photo');
+  draft = null;
+  assert.equal(start()(), null, 'signed out');
+});
+
+await test('The deploy workflow has no schedule: GitHub disables scheduled workflows in quiet repositories', async () => {
+  const read = (file) => readFile(new URL(`../.github/workflows/${file}`, import.meta.url), 'utf8');
+  assert.doesNotMatch(await read('deploy.yml'), /^\s*(schedule|-\s*cron):/m);
+  assert.match(await read('deploy.yml'), /^  workflow_dispatch:/m, 'monthly.yml starts it');
+  assert.match(await read('monthly.yml'), /gh workflow run deploy\.yml/);
 });
 
 await test('Hero: phone number beside the button, steps, and the host label', () => {

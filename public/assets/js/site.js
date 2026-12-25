@@ -11,6 +11,9 @@
 
 const d = document;
 const root = d.documentElement;
+// A fresh visit, still at the very top (start.js). While this script starts, nothing may ask for positions or sizes:
+// the browser would have to lay out, there and then, what it is still putting off.
+const fresh = root.classList.contains('first');
 root.classList.add('js');
 
 const $ = (s, el = d) => el.querySelector(s);
@@ -41,7 +44,7 @@ const quiet = () => {
 };
 
 if (header) {
-  let lastY = scrollY;
+  let lastY = fresh ? 0 : scrollY;
   let scrolled = false;
   let acc = 0;
   const sticky = header.classList.contains('is-sticky');
@@ -62,7 +65,7 @@ if (header) {
     else if (acc < -12 || y < 80) header.classList.remove('is-hidden');
   };
   addEventListener('scroll', onScroll, { passive: true });
-  onScroll();
+  if (!fresh) onScroll();
 }
 
 // --- quick bar on phones: shows once the hero's buttons scroll away, hides at the contact tiles,
@@ -191,12 +194,23 @@ if (!reduce && !CSS.supports('selector(::details-content)')) {
 
 // --- motion: reveals, leaders, tilt -------------------------------------------------------------------
 
-/** Elements below the first screen fade up as they arrive; their lists animate in after them (site.css). */
+/**
+ * Elements below the first screen fade up as they arrive; their lists animate in after them (site.css). The observer's
+ * first report tells which ones those are: an element that is on the screen by then, or above it, stays as it is.
+ */
 if (!reduce && hasIO) {
+  const unseen = new Set($$('[data-reveal]'));
   const io = new IntersectionObserver(
     (entries) => {
       entries
-        .filter((entry) => entry.isIntersecting)
+        .filter((entry) => {
+          const el = entry.target;
+          if (!unseen.delete(el)) return entry.isIntersecting;
+          const r = entry.boundingClientRect; // empty while the section has no layout yet
+          if (r.height && r.top < innerHeight) io.unobserve(el);
+          else el.classList.add('pre');
+          return false;
+        })
         .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top || a.boundingClientRect.left - b.boundingClientRect.left)
         .forEach((entry, i) => {
           const el = entry.target;
@@ -208,15 +222,7 @@ if (!reduce && hasIO) {
     },
     { rootMargin: '0px 0px -8% 0px', threshold: 0.06 }
   );
-  // Measure first, change after, and never measure inside a section below the screen: that would lay it out right now
-  // (see "sections below the first screen").
-  const line = innerHeight * 0.94;
-  const tops = new Map($$('main > section').map((s) => [s, s.getBoundingClientRect().top]));
-  const below = $$('[data-reveal]').filter((el) => tops.get(el.closest('main > section')) > line || el.getBoundingClientRect().top > line);
-  below.forEach((el) => {
-    el.classList.add('pre');
-    io.observe(el);
-  });
+  unseen.forEach((el) => io.observe(el));
 }
 
 /** The programme's dotted leaders draw in once, when the menu card is seen. */
@@ -322,24 +328,26 @@ const tabScrollers = () =>
 addEventListener('resize', tabScrollers, { passive: true });
 
 /**
- * Sections below the first screen start without a layout (content-visibility in site.css), so the first paint doesn't
- * wait for the whole page. Once the fonts are in, they are laid out one per idle moment. Whatever needs true positions
+ * Sections below the first screen start without a layout (start.js, content-visibility in site.css), so the first
+ * paint doesn't wait for the whole page. Once the photo and the fonts are in, they are laid out one per idle moment, the
+ * footer last. Whatever needs true positions
  * gets the rest at once: a link into the page, an address with an anchor, and a return to where the visitor was.
  */
 const waiting = $$('.page-home main > section:not(.hero) > .wrap');
 const layAll = () => {
   waiting.splice(0).forEach((el) => el.classList.add('is-laid'));
+  root.classList.remove('first');
   tabScrollers();
 };
 const whenIdle = (fn) => ('requestIdleCallback' in window ? requestIdleCallback(fn, { timeout: 1000 }) : setTimeout(fn, 60));
 const layNext = () => {
   waiting.shift()?.classList.add('is-laid');
-  if (waiting.length) whenIdle(layNext);
-  else tabScrollers();
+  whenIdle(waiting.length ? layNext : layAll);
 };
-const arrival = performance.getEntriesByType('navigation')[0]?.type;
-if (location.hash || scrollY > 0 || (arrival && arrival !== 'navigate')) layAll();
-else (d.fonts?.ready ?? Promise.resolve()).then(() => whenIdle(layNext));
+const loaded = new Promise((done) => (d.readyState === 'complete' ? done() : addEventListener('load', done, { once: true })));
+const arrival = performance.getEntriesByType('navigation')[0]?.type ?? 'navigate';
+if (fresh || (!location.hash && arrival === 'navigate' && scrollY === 0)) loaded.then(() => d.fonts?.ready).then(() => whenIdle(layNext));
+else layAll();
 d.addEventListener('click', (event) => waiting.length && event.target.closest('a[href*="#"]') && layAll(), true);
 
 /** A short burst of confetti in the rainbow colours, from the middle of an element. */
@@ -762,13 +770,17 @@ d.addEventListener('click', (event) => {
 function cameFromAnotherPage() {
   try {
     const from = new URL(d.referrer);
-    const arrival = performance.getEntriesByType('navigation')[0]?.type ?? 'navigate';
     return from.origin === location.origin && from.pathname !== location.pathname && arrival === 'navigate';
   } catch {
     return false; // no referrer: opened from a bookmark, a typed address or another app
   }
 }
-if (bookingSection && location.hash === `#${bookingSection.id}` && cameFromAnotherPage()) whenScrollStops(() => confettiCannon(bookingSection));
+if (bookingSection && location.hash === `#${bookingSection.id}` && cameFromAnotherPage()) {
+  const celebrate = () => whenScrollStops(() => confettiCannon(bookingSection));
+  // The browser may have got this page ready before the click (speculationrules): then only once it is shown.
+  if (d.prerendering) d.addEventListener('prerenderingchange', celebrate, { once: true });
+  else celebrate();
+}
 
 // --- gallery lightbox -----------------------------------------------------------------------------------
 

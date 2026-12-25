@@ -10,7 +10,7 @@ import { drawnIcons, renderSite } from '../src/render.mjs';
 import { normalizeSettings } from '../src/settings.mjs';
 import { ICON_SIZES, iconPng } from './icon-png.mjs';
 import { findRenditions } from './images.mjs';
-import { minifyCss, minifyJs } from './minify.mjs';
+import { minifyCss, minifyJs, usedCss } from './minify.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
@@ -28,22 +28,31 @@ export async function repoInfo() {
 // Skip dotfiles such as .gitkeep.
 const copyFilter = (src) => !path.basename(src).startsWith('.');
 
+const sha256 = (text) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`;
+// Scripts written into the page. A data block (JSON-LD) is no script: browsers never run it and the policy skips it.
+const INLINE_SCRIPT = /<script(?: type="speculationrules")?>([^]*?)<\/script>/g;
+
 /**
- * Puts the styles into the page itself. Linked, the browser fetches the page, then the stylesheets, and only then
- * learns which fonts it needs, and shows nothing until the second step is done; inside the page that step is gone.
- * The Content Security Policy then allows exactly this one <style> (by its hash) and no stylesheet files at all.
+ * Puts the styles and the start script (start.js) into the page itself. Linked, the browser fetches the page, then
+ * these files, and only then learns which fonts it needs, and shows nothing until the second step is done; inside the
+ * page that step is gone. The Content Security Policy then allows exactly this <style> and these scripts (by their
+ * hashes), and no stylesheet files at all.
  */
-export function inlineStyles(html, css, name = 'page') {
+export function inlineAssets(html, { css, start }, name = 'page') {
   if (/<\/style|<!--/i.test(css)) throw new Error('The styles contain markup that would end the <style> element');
+  if (/<\/script|<!--/i.test(start)) throw new Error('start.js contains markup that would end the <script> element');
   const swap = (text, find, to) => {
     if (text.split(find).length !== 2) throw new Error(`${name}: expected exactly one match for ${find}`);
     return text.replace(find, () => to);
   };
-  const hash = createHash('sha256').update(css).digest('base64');
-  const page = swap(html, /(?:<link rel="stylesheet" href="[^"]+">\n){2}/, `<style>${css}</style>\n`);
+  let page = swap(html, /(?:<link rel="stylesheet" href="[^"]+">\n){2}/, `<style>${css}</style>\n`);
+  page = swap(page, /<script src="[^"]*\/assets\/js\/start\.js[^"]*"><\/script>/, `<script>${start}</script>`);
+  const scripts = [...page.matchAll(INLINE_SCRIPT)].map(([, code]) => sha256(code));
   // Only inside the policy itself: a text on the page may well contain the same words.
   const policy = page.match(/<meta http-equiv="Content-Security-Policy" content="[^"]*">/)?.[0] ?? '';
-  return page.replace(policy, () => swap(policy, 'style-src &#39;self&#39;', `style-src &#39;sha256-${hash}&#39;`));
+  const quoted = (sources) => sources.replaceAll("'", '&#39;');
+  const allowed = swap(swap(policy, 'style-src &#39;self&#39;', quoted(`style-src ${sha256(css)}`)), 'script-src &#39;self&#39;', quoted(`script-src 'self' ${scripts.join(' ')}`));
+  return page.replace(policy, () => allowed);
 }
 
 export async function build({ log = console.log } = {}) {
@@ -57,7 +66,7 @@ export async function build({ log = console.log } = {}) {
   await cp(path.join(root, 'src'), path.join(dist, 'assets', 'lib'), { recursive: true, filter: copyFilter });
 
   // The public page's own files, without comments and indentation (the sources in public/ keep them).
-  for (const [file, minify] of [['assets/css/site.css', minifyCss], ['assets/js/site.js', minifyJs]]) {
+  for (const [file, minify] of [['assets/css/site.css', minifyCss], ['assets/js/site.js', minifyJs], ['assets/js/start.js', minifyJs]]) {
     const target = path.join(dist, file);
     await writeFile(target, minify(await readFile(target, 'utf8'), file));
   }
@@ -84,7 +93,10 @@ export async function build({ log = console.log } = {}) {
   const files = renderSite(settings, { version, repo, images: await findRenditions(dist) });
   files['assets/css/theme.css'] = minifyCss(files['assets/css/theme.css']);
   const css = files['assets/css/theme.css'] + (await readFile(path.join(dist, 'assets', 'css', 'site.css'), 'utf8'));
-  for (const file of Object.keys(files)) if (file.endsWith('.html')) files[file] = inlineStyles(files[file], css, file);
+  const [start, script] = await Promise.all(['start.js', 'site.js'].map((f) => readFile(path.join(dist, 'assets', 'js', f), 'utf8')));
+  await rm(path.join(dist, 'assets', 'js', 'start.js')); // every page carries it
+  if (!css.includes('--font-display:') || !css.includes('.btn{')) throw new Error('The styles are incomplete');
+  for (const file of Object.keys(files)) if (file.endsWith('.html')) files[file] = inlineAssets(files[file], { css: usedCss(css, files[file] + start + script), start }, file);
   for (const [file, contents] of Object.entries(files)) {
     const target = path.join(dist, file);
     await mkdir(path.dirname(target), { recursive: true });
@@ -101,10 +113,12 @@ export async function build({ log = console.log } = {}) {
   for (const [file, contents] of Object.entries(files)) {
     if (!file.endsWith('.html')) continue;
     if (!contents.includes('http-equiv="Content-Security-Policy"')) throw new Error(`${file} is missing its Content-Security-Policy`);
-    // The styles must be whole (theme and site) and be the ones the policy allows, or the page would show without any.
+    // The styles must be there (theme and site) and be the ones the policy allows, or the page would show without any.
     const style = contents.match(/<style>([^]*?)<\/style>/)?.[1] ?? '';
-    if (!style.includes('--font-display:') || !style.includes('.btn{')) throw new Error(`${file}: its styles are incomplete`);
-    if (!contents.includes(`style-src &#39;sha256-${createHash('sha256').update(style).digest('base64')}&#39;`)) throw new Error(`${file}: its Content-Security-Policy blocks its styles`);
+    const policy = contents.match(/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/)[1].replaceAll('&#39;', "'");
+    if (!style.includes('--font-display:') || !style.includes('.site-footer{')) throw new Error(`${file}: its styles are incomplete`);
+    if (!policy.includes(`style-src ${sha256(style)};`)) throw new Error(`${file}: its Content-Security-Policy blocks its styles`);
+    for (const [, code] of contents.matchAll(INLINE_SCRIPT)) if (!policy.includes(sha256(code))) throw new Error(`${file}: its Content-Security-Policy blocks its start script`);
     if (/="(undefined|NaN|null)"|>(undefined|NaN|null)<|\[object Object\]/.test(contents)) throw new Error(`${file} contains "undefined", "NaN", "null" or "[object Object]"`);
     if (/\sstyle="/.test(contents)) throw new Error(`${file} has an inline style, which the Content Security Policy blocks`);
   }

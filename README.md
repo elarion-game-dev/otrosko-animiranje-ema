@@ -59,14 +59,25 @@ Izvirni osnutek je v mapi `designs/` (ni v repozitoriju).
 ## Hitrost
 
 - **Slogi so v sami strani.** Gradnja (`scripts/build.mjs`) združi `theme.css` in `site.css`, odstrani opombe in presledke
-  (`scripts/minify.mjs`, brez odvisnosti) in jih vstavi v vsako stran, da prvi prikaz ne čaka na dodatni datoteki. CSP dovoli
-  natanko ta blok slogov (zgoščena vrednost SHA-256). Izvorne datoteke ostanejo berljive.
+  (`scripts/minify.mjs`, brez odvisnosti) in jih vstavi v vsako stran, da prvi prikaz ne čaka na dodatni datoteki. Vsaka stran
+  dobi samo pravila, ki jih lahko uporabi (`usedCss`): pravilo odpade, če njegovega razreda ni ne v strani ne v skriptah. CSP
+  dovoli natanko ta blok slogov (zgoščena vrednost SHA-256). Izvorne datoteke ostanejo berljive.
+- **Najprej samo prvi zaslon.** Kratka skripta na vrhu strani (`public/assets/js/start.js`, gradnja jo vstavi v stran) odloži vse
+  pod prvim zaslonom in zaprti meni; telefon s tem prihrani približno polovico dela do prvega prikaza. Ko je glavna
+  fotografija naložena, `site.js` doda razdelke enega za drugim. Prvi dotik, tipka ali drsenje pokaže vse takoj, najpozneje pa
+  po 2,5 sekunde. `site.js` ob zagonu ne sme meriti položajev (`getBoundingClientRect`, `scrollY` …), ker bi brskalnik moral
+  takoj razporediti vse odloženo; položaje pove `IntersectionObserver`.
+- **Glavna fotografija in pisave** so navedene na vrhu strani (`preload`), da se začnejo prenašati takoj; ležeča pisava samo,
+  kadar je v naslovu *poudarek*.
+- **Nadomestne pisave.** Dokler se pisava ne naloži, je besedilo v sistemski pisavi, prilagojeni na enako širino in višino
+  (`standIns` v `src/themes.mjs`), zato se ob zamenjavi nič ne premakne.
+- **Druge strani se odprejo v trenutku.** Chrome in Edge pripravita jezikovno različico ali politiko zasebnosti že, ko se kazalec
+  ustavi na povezavi (`speculationrules`). V brskalnik se pri tem nič ne shrani.
 - **Majhne pisave.** Privzete pisave imajo datoteke `*-core-*` samo z znaki, ki jih stran uporablja (`CORE_LATIN` in
   `CORE_CYRILLIC` v `src/themes.mjs`). Redkejši znak, na primer ü v imenu, pride iz polne datoteke, ki se prenese le takrat.
   Ročna pisava se prenese, ko se obiskovalec približa podpisu ali galeriji.
 - **Fotografije** imajo pomanjšane različice (128–800 px), ki jih urejevalnik naredi ob nalaganju; telefon prenese najmanjšo,
   ki je še ostra. Fotografije, naložene pred to spremembo, jih imajo manj; dobijo jih, če jih naložite znova.
-- **Razdelki pod prvim zaslonom** se razporedijo šele, ko je vrh strani že viden (`content-visibility`).
 - **Animacije** naj premikajo samo `transform` in `opacity`, vsak element eno, in naj ne tečejo v skritih delih strani (na primer
   v zaprtem `<details>`): sicer brskalnik ves čas riše celo stran in prazni baterijo.
 

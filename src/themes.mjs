@@ -8,6 +8,11 @@
 // site's languages use (CORE_LATIN, CORE_CYRILLIC), about a third of the size. Any other character, such as a German
 // ü in a name, still comes from the full files, which browsers download only when a page has one.
 //
+// Until a font arrives, the text shows in a system font. For the default fonts those are `standIns`: fonts that every
+// computer or phone already has, scaled so that the site's own text comes out equally wide and lines sit equally high.
+// Nothing then moves when the real font takes over. `scale` is the ratio of the average letter widths, `lines` are the
+// real font's ascent and descent.
+//
 // The page design ("Vabilo", an invitation suite) lives in site.css. The theme only supplies its colours and
 // fonts as CSS variables, plus colours derived from them that must stay readable (tints, darker "ink" shades,
 // form borders), so any colour the owner picks keeps the page accessible.
@@ -23,6 +28,11 @@ export const FONTS = {
       { weight: '400', latin: 'dm-serif-display-latin-400-normal.woff2', ext: 'dm-serif-display-latin-ext-400-normal.woff2', cyr: 'prata-cyrillic-400-normal.woff2', core: 'dm-serif-display-core-400-normal.woff2', coreCyr: 'prata-core-cyrillic-400-normal.woff2' },
       { weight: '400', style: 'italic', latin: 'dm-serif-display-latin-400-italic.woff2', ext: 'dm-serif-display-latin-ext-400-italic.woff2', cyr: 'prata-cyrillic-400-normal.woff2', core: 'dm-serif-display-core-400-italic.woff2', coreCyr: 'prata-core-cyrillic-400-normal.woff2' },
     ],
+    lines: [1.036, 0.335],
+    standIns: {
+      Georgia: [{ weight: '400', local: ['Georgia'], scale: 1 }, { weight: '400', style: 'italic', local: ['Georgia Italic', 'Georgia-Italic'], scale: 0.948 }],
+      'Noto Serif': [{ weight: '400', local: ['Noto Serif', 'NotoSerif'], scale: 0.927 }],
+    },
     heading: { weight: 400, tracking: '0', scale: 1 },
   },
   'nunito-sans': {
@@ -32,6 +42,11 @@ export const FONTS = {
     faces: [
       { weight: '200 1000', latin: 'nunito-sans-latin-wght-normal.woff2', ext: 'nunito-sans-latin-ext-wght-normal.woff2', cyr: 'nunito-sans-cyrillic-wght-normal.woff2', core: 'nunito-sans-core-wght-normal.woff2', coreCyr: 'nunito-sans-core-cyrillic-wght-normal.woff2' },
     ],
+    lines: [1.011, 0.353],
+    standIns: {
+      Arial: [{ weight: '200 600', local: ['Arial', 'ArialMT'], scale: 1.006 }, { weight: '700 1000', local: ['Arial Bold', 'Arial-BoldMT'], scale: 0.988 }],
+      Roboto: [{ weight: '200 600', local: ['Roboto', 'Roboto-Regular'], scale: 1.013 }, { weight: '700 1000', local: ['Roboto Bold', 'Roboto-Bold'], scale: 1.048 }],
+    },
     langName: true, // the core file also has the letters of "Српски", for the language menu (see langNameFace)
     heading: { weight: 800, tracking: '-0.01em', scale: 0.9 },
   },
@@ -524,20 +539,43 @@ function langNameFace(fontId, fontBase) {
   return font?.langName ? fontFace(LANG_NAME, font.faces[0], `${fontBase}${font.faces[0].core}`, 'U+0421,U+0438,U+043A,U+043F,U+0440-0441') : '';
 }
 
+/** The stand-ins of a font: "Nunito Sans Variable Arial" is Arial in the measures of Nunito Sans. */
+const standIn = (font, name) => `${font.family} ${name}`;
+function standInFaces(fontId) {
+  const font = FONTS[fontId];
+  const percent = (x) => `${Math.round(x * 1000) / 10}%`;
+  return Object.entries(font?.standIns ?? {}).flatMap(([name, faces]) =>
+    faces.map(
+      (face) => `@font-face {
+  font-family: '${standIn(font, name)}';
+  font-style: ${face.style ?? 'normal'};
+  font-weight: ${face.weight};
+  src: ${face.local.map((x) => `local('${x}')`).join(', ')};
+  size-adjust: ${percent(face.scale)};
+  ascent-override: ${percent(font.lines[0] / face.scale)};
+  descent-override: ${percent(font.lines[1] / face.scale)};
+  line-gap-override: 0%;
+}`
+    )
+  );
+}
+
 export function fontStack(fontId) {
   const font = FONTS[fontId] ?? FONTS.system;
-  return font.family ? `'${font.family}', ${font.fallback}` : font.fallback;
+  return font.family ? [font.family, ...Object.keys(font.standIns ?? {}).map((name) => standIn(font, name))].map((name) => `'${name}', `).join('') + font.fallback : font.fallback;
 }
 
 /**
  * The font files to <link rel="preload">: headings and body text, which every first screen needs. Serbian pages need
  * the Cyrillic files, and the Latin body font as well for spaces, digits and names.
  */
-export function preloadFonts(theme, lang) {
+export function preloadFonts(theme, lang, { emphasis = false } = {}) {
   const [heading, body] = [theme.headingFont, theme.bodyFont].map((id) => FONTS[id]?.faces?.[0]);
   const latin = (face) => face?.core ?? face?.latin;
   const cyrillic = (face) => face?.coreCyr ?? face?.cyr;
-  const files = lang === 'sr' ? [cyrillic(heading), cyrillic(body), latin(body)] : [latin(heading), latin(body)];
+  // A word in *emphasis* in the big title is set in the italic, a file of its own.
+  const italic = emphasis ? FONTS[theme.headingFont]?.faces?.find((face) => face.style === 'italic') : null;
+  const files = lang === 'sr' ? [cyrillic(heading), cyrillic(italic), cyrillic(body), latin(body)] : [latin(heading), latin(italic), latin(body)];
   return [...new Set(files.filter(Boolean))];
 }
 
@@ -550,7 +588,10 @@ export function themeCss(theme, { fontBase = '/assets/fonts/', textStyles, logoH
   const textFonts = Object.values(textStyles ?? {})
     .map((t) => t.font)
     .filter(Boolean);
-  const faces = [...new Set([theme.headingFont, theme.bodyFont, HAND_FONT, ...textFonts])].map((id) => fontFaces(id, fontBase)).concat(langNameFace(theme.bodyFont, fontBase)).filter(Boolean);
+  const faces = [...new Set([theme.headingFont, theme.bodyFont, HAND_FONT, ...textFonts])]
+    .flatMap((id) => [fontFaces(id, fontBase), ...standInFaces(id)])
+    .concat(langNameFace(theme.bodyFont, fontBase))
+    .filter(Boolean);
   const colors = Object.entries(themeColors(c)).map(([k, v]) => `${k}: ${v};`);
 
   const vars = [

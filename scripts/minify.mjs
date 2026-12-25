@@ -31,6 +31,73 @@ export function minifyCss(source) {
   return `${s.replace(/\u0001(\d+)\u0002/g, (_, n) => keep[n])}\n`;
 }
 
+/** The end of the { } block that opens at `open`, stepping over strings. */
+function blockEnd(css, open) {
+  let depth = 0;
+  for (let i = open; i < css.length; i++) {
+    const c = css[i];
+    if (c === '"' || c === "'") {
+      for (i++; css[i] !== c; i++) {
+        if (i >= css.length) throw new Error('minify: a string without an end in CSS');
+        if (css[i] === '\\') i++;
+      }
+    } else if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) return i;
+  }
+  throw new Error('minify: unbalanced braces in CSS');
+}
+
+/**
+ * The rules of minified CSS that a page can use, given everything that could name them (its HTML and its scripts).
+ * A rule goes only when each of its selectors needs a class, id or data- attribute that appears nowhere in there, not
+ * even inside a text (a script's `dataset.someName` counts as data-some-name). What stands in :not(), :is(), :where() or :has() is not looked at, and tags, states and other
+ * attributes always count as used, so in doubt a rule stays.
+ */
+export function usedCss(css, text) {
+  const words = new Set(text.match(/[\w-]+/g));
+  for (const [, name] of text.matchAll(/\bdataset\.(\w+)/g)) words.add(`data-${name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`);
+  const used = (selector) => {
+    let bare = selector.replace(/"[^"]*"|'[^']*'/g, '');
+    for (let last; last !== bare; ) [last, bare] = [bare, bare.replace(/:[\w-]+\([^()]*\)/g, '')];
+    return [...bare.matchAll(/[.#]([\w-]+)|\[(data-[\w-]+)/g)].every(([, name, attribute]) => words.has(name ?? attribute));
+  };
+  const walk = (block) => {
+    let out = '';
+    for (let i = 0; i < block.length; ) {
+      const open = block.indexOf('{', i);
+      if (open < 0) return out + block.slice(i);
+      const end = blockEnd(block, open);
+      const head = block.slice(i, open);
+      if (/^\s*@(media|supports)\b/.test(head)) {
+        const inside = walk(block.slice(open + 1, end));
+        if (inside.trim()) out += `${head}{${inside}}`;
+      } else if (/^\s*@/.test(head)) out += block.slice(i, end + 1);
+      else {
+        const kept = splitSelectors(head).filter(used);
+        if (kept.length) out += `${kept.join(',')}${block.slice(open, end + 1)}`;
+      }
+      i = end + 1;
+    }
+    return out;
+  };
+  const rules = walk(css);
+  // Animations that nothing plays any more.
+  return rules.replace(/@keyframes ([\w-]+)\{(?:[^{}]*\{[^{}]*\})*\}/g, (all, name) => (words.has(name) || new RegExp(`animation(-name)?:[^;}]*(?<![\\w-])${name}(?![\\w-])`).test(rules) ? all : ''));
+}
+
+/** "a:is(b,c),d" is two selectors: only commas outside brackets and strings divide them. */
+function splitSelectors(head) {
+  const parts = [''];
+  let depth = 0;
+  for (const [piece] of head.matchAll(/"(?:[^"\\]|\\[^])*"|'(?:[^'\\]|\\[^])*'|[^]/g)) {
+    if (piece === '(' || piece === '[') depth++;
+    if (piece === ')' || piece === ']') depth--;
+    if (piece === ',' && !depth) parts.push('');
+    else parts[parts.length - 1] += piece;
+  }
+  return parts;
+}
+
 /**
  * JavaScript, line by line, so strings, regular expressions and template literals are never looked into: drops
  * lines that are only a comment, blocks of comments, indentation and blank lines. A template literal or a comment

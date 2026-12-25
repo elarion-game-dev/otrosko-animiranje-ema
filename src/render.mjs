@@ -156,13 +156,16 @@ function sizesFor(frame, shape) {
 
 /**
  * A photo's <img>. With renditions the browser downloads the one that fits its `frame` (SIZES). Photos on the first
- * screen load right away (`eager`); the big one (`first`) goes ahead of the script and the smaller pictures.
+ * screen load right away (`eager`); the big one (`first`) goes ahead of everything else, and layout() asks for it at
+ * the top of the page (ctx.firstPhoto).
  */
 function img(ctx, src, alt, { frame, eager = false, first = false }) {
   const copies = ctx.copies(src);
   const [, width, height] = copies.at(-1) ?? [];
   const set = copies.map(([file, w]) => `${ctx.url(file)} ${w}w`).join(', ');
-  return `<img src="${esc(ctx.img(src))}" alt="${esc(alt)}"${set ? ` srcset="${esc(set)}" sizes="${sizesFor(frame, height ? width / height : 0)}"` : ''}${first ? ' fetchpriority="high"' : eager ? '' : ' loading="lazy"'} decoding="async">`;
+  const sizes = set ? sizesFor(frame, height ? width / height : 0) : '';
+  if (first) ctx.firstPhoto = { src: ctx.img(src), set, sizes };
+  return `<img src="${esc(ctx.img(src))}" alt="${esc(alt)}"${set ? ` srcset="${esc(set)}" sizes="${sizes}"` : ''}${first ? ' fetchpriority="high"' : eager ? '' : ' loading="lazy"'} decoding="async">`;
 }
 
 /** A photo, or a soft illustration with a "Photo" tag (the tag only in the admin preview) until one is uploaded. */
@@ -443,6 +446,17 @@ function jsonLd(settings, ctx) {
   return `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>\n`;
 }
 
+/**
+ * The site's other pages (languages, privacy) open at once: the browser gets one ready while the pointer rests on its
+ * link. Links within the page, to the page itself, to photos and to the editor are left out. Chrome and Edge only; others
+ * ignore it.
+ */
+function readyPages(ctx, info) {
+  const not = (rule) => ({ not: rule });
+  const where = { and: [{ href_matches: `${ctx.base}/*` }, not({ href_matches: `${ctx.base}/admin/*` }), not({ href_matches: ctx.base + info.path }), not({ selector_matches: 'a[href^="#"], a[target], a[data-lightbox]' })] };
+  return `<script type="speculationrules">${JSON.stringify({ prerender: [{ where, eagerness: 'moderate' }] }).replace(/</g, '\\u003c')}</script>\n`;
+}
+
 function layout(settings, ctx, info, main) {
   const s = settings;
   const t = s.theme;
@@ -457,7 +471,8 @@ function layout(settings, ctx, info, main) {
   const favicon = t.favicon ? ctx.img(t.favicon) : ctx.url(`/assets/img/favicon.svg${v}`);
   // iOS ignores SVG icons for "Add to Home Screen": an uploaded PNG icon, or the PNG the build draws.
   const touchIcon = drawnIcons(s) ? ctx.url(`/assets/img/icon-180.png${v}`) : /\.png$/i.test(t.favicon) ? ctx.img(t.favicon) : '';
-  const fonts = ctx.preview ? [] : preloadFonts(t, lang);
+  const fonts = ctx.preview ? [] : preloadFonts(t, lang, { emphasis: home && !s.textStyles?.heroTitle?.font && /<h1[^>]*>(?:(?!<\/h1>)[^])*<em>/.test(main) });
+  const big = ctx.preview ? null : ctx.firstPhoto;
   const alternates =
     info.id === 'notfound' || ctx.langs.length < 2
       ? ''
@@ -486,9 +501,9 @@ ${info.id === 'notfound' ? '' : `<link rel="canonical" href="${esc(canonical)}">
 <meta property="og:url" content="${esc(canonical)}">
 ${ogImage ? `<meta property="og:image" content="${esc(ogImage)}">\n<meta property="og:image:alt" content="${esc(tr(s.seo.ogImageAlt, lang, ctx.keep))}">\n<meta name="twitter:card" content="summary_large_image">\n` : ''}<link rel="icon" href="${esc(favicon)}">
 ${touchIcon ? `<link rel="apple-touch-icon" href="${esc(touchIcon)}">\n` : ''}<link rel="manifest" href="${esc(ctx.url('/site.webmanifest'))}">
-${fonts.map((f) => `<link rel="preload" href="${esc(ctx.url(`/assets/fonts/${f}`))}" as="font" type="font/woff2" crossorigin>\n`).join('')}<link rel="stylesheet" href="${esc(ctx.themeHref ?? ctx.url(`/assets/css/theme.css${v}`))}">
+${big ? `<link rel="preload" as="image"${big.set ? ` imagesrcset="${esc(big.set)}" imagesizes="${big.sizes}"` : ` href="${esc(big.src)}"`} fetchpriority="high">\n` : ''}${fonts.map((f) => `<link rel="preload" href="${esc(ctx.url(`/assets/fonts/${f}`))}" as="font" type="font/woff2" crossorigin>\n`).join('')}${ctx.preview ? '' : `<script src="${esc(ctx.url(`/assets/js/start.js${v}`))}"></script>\n`}<link rel="stylesheet" href="${esc(ctx.themeHref ?? ctx.url(`/assets/css/theme.css${v}`))}">
 <link rel="stylesheet" href="${esc(ctx.url(`/assets/css/site.css${v}`))}">
-${ctx.preview ? '' : `<script type="module" fetchpriority="low" src="${esc(ctx.url(`/assets/js/site.js${v}`))}"></script>\n`}</head>
+${ctx.preview ? '' : `<script type="module" fetchpriority="low" src="${esc(ctx.url(`/assets/js/site.js${v}`))}"></script>\n${readyPages(ctx, info)}`}</head>
 <body class="page-${info.id}">
 ${home && t.animations ? boilFilter() : ''}<a class="skip" href="#main">${esc(ui('skip', lang))}</a>
 ${announcement(s, ctx)}

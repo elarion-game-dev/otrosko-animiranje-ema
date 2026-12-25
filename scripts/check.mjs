@@ -12,10 +12,10 @@ import { resolveProvider } from '../src/providers.mjs';
 import { renderPage, renderSite, typo } from '../src/render.mjs';
 import { DEFAULT_SETTINGS, invalidFields, isSample, missingTranslations, normalizeSettings, placeholders, samplePhotosInUse, setupChecklist, TERMS_DRAFT } from '../src/settings.mjs';
 import { contrast, contrastReport, CORE_CYRILLIC, CORE_LATIN, FONTS, HAND_FONT, parseRanges, preloadFonts, PRESET_GROUPS, PRESETS, themeColors, themeCss } from '../src/themes.mjs';
-import { inlineStyles } from './build.mjs';
+import { inlineAssets } from './build.mjs';
 import { ICON_SIZES, iconPng } from './icon-png.mjs';
 import { findRenditions, imageSize } from './images.mjs';
-import { minifyCss, minifyJs } from './minify.mjs';
+import { minifyCss, minifyJs, usedCss } from './minify.mjs';
 import { basePath, i18nFields, LANGS, phoneDigits, renditionPath, renditionWidths, safeAssetPath, safeUrl, toCyrillic } from '../src/util.mjs';
 
 let passed = 0;
@@ -33,7 +33,7 @@ const XSS = '<script>alert(1)</script><img src=x onerror=alert(1)>"\'><svg onloa
 const EVIL_URL = 'javascript:alert(document.cookie)';
 const X3 = { sl: XSS, en: XSS, hr: XSS, sr: XSS };
 // Real (unescaped) markup only: escaped text like "&lt;img onerror=…" is harmless and must not match.
-const INJECTED_TAG = /<(script(?! type="(module|application\/ld\+json)")|img src=x|svg onload|iframe|object|embed)\b/i;
+const INJECTED_TAG = /<(script(?! type="(module|application\/ld\+json|speculationrules)"| src="[^"]*\/assets\/js\/start\.js\?v=v"><\/script>)|img src=x|svg onload|iframe|object|embed)\b/i;
 const EVENT_ATTR = /<[a-z][^>]*\son[a-z]+\s*=/i;
 const decode = (s) => s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
 const BASE = '/otrosko-animiranje-ema';
@@ -829,8 +829,8 @@ await test('security.txt only on a domain of its own, with a valid Expires', () 
 });
 
 await test('The public script keeps nothing in the browser, as the privacy policy says', async () => {
-  const script = await readFile(new URL('../public/assets/js/site.js', import.meta.url), 'utf8');
-  assert.doesNotMatch(script, /localStorage|sessionStorage|indexedDB|document\.cookie|cookieStore|caches\.|serviceWorker/);
+  const scripts = await Promise.all(['site.js', 'start.js'].map((f) => readFile(new URL(`../public/assets/js/${f}`, import.meta.url), 'utf8')));
+  for (const script of scripts) assert.doesNotMatch(script, /localStorage|sessionStorage|indexedDB|document\.cookie|cookieStore|caches\.|serviceWorker/);
   const policy = site(DEFAULT_SETTINGS);
   assert.ok(policy['zasebnost/index.html'].includes('v vaš brskalnik ne shranjuje ničesar'));
   assert.ok(policy['en/privacy/index.html'].includes('stores nothing in your browser'));
@@ -970,10 +970,70 @@ await test('Each language preloads only the fonts its first screen needs', () =>
   const theme = normalizeSettings(DEFAULT_SETTINGS).theme;
   assert.deepEqual(preloadFonts(theme, 'sl'), ['dm-serif-display-core-400-normal.woff2', 'nunito-sans-core-wght-normal.woff2']);
   assert.deepEqual(preloadFonts(theme, 'sr'), ['prata-core-cyrillic-400-normal.woff2', 'nunito-sans-core-cyrillic-wght-normal.woff2', 'nunito-sans-core-wght-normal.woff2']);
+  assert.ok(preloadFonts(theme, 'sl', { emphasis: true }).includes('dm-serif-display-core-400-italic.woff2'), 'the italic of a title with *emphasis*');
+  assert.equal(preloadFonts(theme, 'sr', { emphasis: true }).length, 3, 'in Cyrillic the italic is the same file');
   assert.deepEqual(preloadFonts({ headingFont: 'system', bodyFont: 'system' }, 'sl'), []);
   assert.deepEqual(preloadFonts({ headingFont: 'nunito', bodyFont: 'nunito' }, 'en'), ['nunito-latin-wght-normal.woff2'], 'one font for both is loaded once');
   assert.match(themeCss(theme), /--font-lang: 'Lang Name', 'Nunito Sans Variable'/);
   assert.ok(!themeCss({ ...theme, bodyFont: 'nunito' }).includes('Lang Name'), 'other body fonts have no such file');
+  const home = (title) => {
+    const s = structuredClone(DEFAULT_SETTINGS);
+    s.hero.title.sl = title;
+    return site(s)['index.html'];
+  };
+  assert.match(home('Zabave z *Emo*'), /<link rel="preload" href="[^"]+400-italic\.woff2"/);
+  assert.doesNotMatch(home('Zabave z Emo'), /<link rel="preload" href="[^"]+400-italic\.woff2"/, 'no emphasis, no italic');
+  const other = structuredClone(DEFAULT_SETTINGS);
+  other.hero.title.sl = 'Zabave z *Emo*';
+  other.textStyles = { ...other.textStyles, heroTitle: { ...other.textStyles?.heroTitle, font: 'jost' } };
+  assert.doesNotMatch(site(other)['index.html'], /<link rel="preload" href="[^"]+400-italic\.woff2"/, 'a title in a font of its own');
+});
+
+await test('Until a font arrives, the text shows in a system font of the same measures', () => {
+  const css = themeCss(normalizeSettings(DEFAULT_SETTINGS).theme);
+  assert.match(css, /--font-body: 'Nunito Sans Variable', 'Nunito Sans Variable Arial', 'Nunito Sans Variable Roboto', system-ui/);
+  assert.match(css, /--font-display: 'DM Serif Display', 'DM Serif Display Georgia', /);
+  for (const font of Object.values(FONTS)) {
+    for (const name of Object.keys(font.standIns ?? {})) {
+      assert.ok(css.includes(`font-family: '${font.family} ${name}';`), `${font.family} ${name}`);
+      for (const face of font.standIns[name]) assert.ok(face.scale > 0.8 && face.scale < 1.2 && face.local.length && font.lines.length === 2, `${font.family} ${name}`);
+    }
+  }
+  assert.doesNotMatch(css, /NaN|undefined/);
+});
+
+await test('The main photo is asked for at the top of the page, in the same sizes as where it stands', () => {
+  const s = structuredClone(DEFAULT_SETTINGS);
+  s.hero.photo = '/assets/uploads/a.webp';
+  const images = { '/assets/uploads/a.webp': [['/assets/uploads/a-480w.webp', 480], ['/assets/uploads/a.webp', 900, 900]] };
+  const html = renderSite(normalizeSettings(s), { images })['index.html'];
+  const [, set, sizes] = html.match(/<link rel="preload" as="image" imagesrcset="([^"]+)" imagesizes="([^"]+)" fetchpriority="high">/);
+  assert.ok(set.includes('a-480w.webp 480w') && html.includes(`srcset="${set}" sizes="${sizes}" fetchpriority="high"`), 'the same list, or the browser would download two');
+  assert.match(renderSite(normalizeSettings(s), {})['index.html'], /<link rel="preload" as="image" href="[^"]+a\.webp" fetchpriority="high">/, 'a photo without copies');
+  s.hero.photo = '';
+  assert.doesNotMatch(renderSite(normalizeSettings(s), {})['index.html'], /as="image"/, 'no photo, nothing to ask for');
+  assert.doesNotMatch(renderSite(normalizeSettings(s), {})['zasebnost/index.html'], /as="image"/);
+});
+
+await test('Pages get only the styles they can use', async () => {
+  const used = (css, text, to) => assert.equal(usedCss(css, text), to);
+  used('.a{b:c}.d{e:f}', '<p class="a">', '.a{b:c}');
+  used('.a,.d .a,.a .d{b:c}', '<p class="a">', '.a{b:c}');
+  used('.a:not(.x,.y):is(.p,.q) p{b:c}', '<p class="a">', '.a:not(.x,.y):is(.p,.q) p{b:c}');
+  used('main:not(:has(> :target)) .a{b:c}main:not(:has(.z)) .d{b:c}', '<p class="a">', 'main:not(:has(> :target)) .a{b:c}');
+  used('details[open] p,[data-x] a,[data-tone="error"]{b:c}', "el.dataset; 'data-tone'", 'details[open] p,[data-tone="error"]{b:c}');
+  used('@media (min-width:1px){.d{e:f}}@media print{.a{b:c}.d{e:f}}@supports (x:y){.d{e:f}}', 'classList.add("a")', '@media print{.a{b:c}}');
+  used('.a::before{content:"}.d{";c:d}.d{e:f}', 'a', '.a::before{content:"}.d{";c:d}');
+  used('.a{animation:up 1s}@keyframes up{0%{b:c}100%{b:d}}@keyframes down{to{b:c}}@font-face{x:y}', 'a', '.a{animation:up 1s}@keyframes up{0%{b:c}100%{b:d}}@font-face{x:y}');
+  used('[data-tone="error"],[data-some-name] p{b:c}', 'status.dataset.tone = tone; el.dataset.someName', '[data-tone="error"],[data-some-name] p{b:c}');
+  assert.throws(() => usedCss('.a{b:c', 'a'), 'unbalanced braces');
+  assert.throws(() => usedCss(".a{content:'x;}", 'a'), 'a string without an end');
+  // The real thing: whatever the scripts add to the page while it is open has its styles.
+  const read = (file) => readFile(new URL(`../public/assets/${file}`, import.meta.url), 'utf8');
+  const [css, ...scripts] = await Promise.all(['css/site.css', 'js/site.js', 'js/start.js'].map(read));
+  const home = usedCss(minifyCss(css), site(withContact(DEFAULT_SETTINGS, { email: 'ema@example.com' }))['index.html'] + scripts.join(''));
+  for (const rule of ['.form-status[data-tone="error"]{', '.field [aria-invalid="true"]{', '.mail-help{', '.lightbox[open]{', '.confetti-burst{', '.mnav.is-open', '.mbar.show', '.site-header.is-hidden', '.sign.b3{', '.done:not([hidden])', '.first .mnav']) assert.ok(home.includes(rule), rule);
+  assert.ok(!home.includes('[data-preview] '), 'the rules for the editor stay out');
 });
 
 await test('The build minifies without changing meaning', () => {
@@ -991,19 +1051,27 @@ await test('The build minifies without changing meaning', () => {
   assert.throws(() => minifyJs('const a = `x\n  y`;'), 'a template literal over several lines');
 });
 
-await test('The styles are in the page, and the Content Security Policy allows exactly them', () => {
+await test('Styles and start script are in the page, and the Content Security Policy allows exactly them', () => {
   const css = 'a{color:red}b::before{content:"$&"}\n';
+  const start = "const a = '$&';\n";
   for (const [file, html] of Object.entries(site(DEFAULT_SETTINGS))) {
     if (!file.endsWith('.html')) continue;
-    const page = inlineStyles(html, css, file);
+    const page = inlineAssets(html, { css, start }, file);
     assert.ok(!page.includes('rel="stylesheet"'));
     const style = page.match(/<style>([^]*?)<\/style>/)[1];
     assert.equal(style, css);
     const csp = decode(page.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1]);
     assert.ok(csp.includes(`style-src 'sha256-${createHash('sha256').update(style).digest('base64')}';`), 'the hash matches');
     assert.ok(!csp.includes('unsafe-inline'));
+    // Every script written into the page, and nothing more: the start script and the rules for pages to get ready.
+    const hash = (text) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`;
+    const rules = page.match(/<script type="speculationrules">([^]*?)<\/script>/)[1];
+    assert.ok(page.includes(`<script>${start}</script>`) && JSON.parse(rules).prerender.length === 1);
+    assert.equal(csp.match(/script-src ([^;]+);/)[1], `'self' ${hash(start)} ${hash(rules)}`);
   }
-  assert.throws(() => inlineStyles(site(DEFAULT_SETTINGS)['index.html'], 'a{}</style><script>'), 'styles can not break out of their element');
+  const home = site(DEFAULT_SETTINGS)['index.html'];
+  assert.throws(() => inlineAssets(home, { css: 'a{}</style><script>', start }), 'styles can not break out of their element');
+  assert.throws(() => inlineAssets(home, { css, start: "'</script><img>'" }), 'the script can not break out of its element');
 });
 
 console.log(process.exitCode ? 'Some checks failed.' : `All ${passed} checks passed.`);

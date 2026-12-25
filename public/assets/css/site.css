@@ -137,6 +137,8 @@ main:focus { outline: none; }
 .lang .i-chev { width: 16px; height: 16px; transition: transform .3s var(--ease); }
 .lang[open] .i-chev { transform: rotate(180deg); }
 .lang ul { position: absolute; right: 0; top: calc(100% + 8px); z-index: 5; list-style: none; margin: 0; padding: 8px; min-width: 250px; background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius-md); box-shadow: var(--shadow-card); transform-origin: top right; }
+/* Drawn while the page is still arriving, a menu without its button would show the browser's own "Details". */
+.lang:not(:has(summary)) { visibility: hidden; }
 /* Only while open: in a closed <details> an animation never gets to finish, and the browser would keep redrawing the
    whole page, 60 times a second, waiting for it. */
 .lang[open] ul { animation: menu-in .26s var(--ease); }
@@ -199,6 +201,15 @@ main > .band:last-child::after { display: none; }
   .sec-steps { --guess: 720px; } .sec-packages { --guess: 1160px; } .sec-schedule { --guess: 910px; }
   .sec-events { --guess: 230px; } .sec-contact { --guess: 2100px; }
 }
+/* Until the first screen is up, everything below it and the closed menus are left out altogether (start.js). The footer
+   only where the page is long: on the others it belongs to the first screen. */
+@media screen {
+  .first .mnav, .first .mbar, .first :is(.page-home, .page-privacy, .page-terms) .site-footer > .wrap { display: none; }
+}
+/* On a tall screen the next section is part of the first screen too, so there the browser decides (the rule above). */
+@media screen and (max-height: 1000px) {
+  .first .page-home main > section:not(.hero) > .wrap:not(.is-laid) { content-visibility: hidden !important; }
+}
 @media print {
   .page-home main > section > .wrap { content-visibility: visible !important; }
 }
@@ -246,34 +257,34 @@ main > .band:last-child::after { display: none; }
 /* Text on the left, one big photo with the host's name on the right. Phones: the photo first, as a wide strip. */
 .hero-stage { position: relative; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: clamp(32px, 5vw, 64px); align-items: center; margin-top: clamp(10px, 1.4vw, 20px); }
 .hero-copy { display: grid; justify-items: start; gap: 20px; }
-.eyebrow { display: inline-flex; align-items: center; gap: 8px; padding: 7px 16px 7px 12px; border-radius: 999px; background: var(--card); font-weight: 800; font-size: .9rem; line-height: 1.3; animation: fade .6s var(--ease) .2s both; }
+.eyebrow { display: inline-flex; align-items: center; gap: 8px; padding: 7px 16px 7px 12px; border-radius: 999px; background: var(--card); font-weight: 800; font-size: .9rem; line-height: 1.3; animation: fade .6s var(--ease) both; }
 .eyebrow .i { color: var(--accent); }
 .hero-title { font-size: calc(var(--fs-h1) * var(--heading-scale, 1) * var(--k, 1)); }
 .hero-title em { color: var(--accent); }
-.hero-title .w { display: inline-block; animation: word .75s var(--ease) both; animation-delay: calc(.3s + var(--i, 1) * 60ms); }
+.hero-title .w { display: inline-block; animation: word .75s var(--ease) both; animation-delay: calc(var(--i, 1) * 50ms); }
 .w1 { --i: 1; } .w2 { --i: 2; } .w3 { --i: 3; } .w4 { --i: 4; } .w5 { --i: 5; } .w6 { --i: 6; } .w7 { --i: 7; } .w8 { --i: 8; } .w9 { --i: 9; } .w10 { --i: 10; } .w11 { --i: 11; } .w12 { --i: 12; }
 @keyframes word { from { opacity: 0; transform: translateY(.42em) rotate(2deg); filter: blur(4px); } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
 /* The photo only glides: it is the largest thing on the first screen, so it must be visible from its first frame. */
 @keyframes float { from { transform: translateY(14px); } }
-.hero-copy .sub { color: var(--ink-2); max-width: 36ch; font-size: var(--fs-lead); animation: rise .7s var(--ease) .7s both; }
+.hero-copy .sub { color: var(--ink-2); max-width: 36ch; font-size: var(--fs-lead); animation: rise .7s var(--ease) .2s both; }
 .hero-copy .sub > * + * { margin-top: .6em; }
-.cta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin-top: 4px; animation: rise .7s var(--ease) .85s both; }
+.cta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin-top: 4px; animation: rise .7s var(--ease) .25s both; }
 .hero-tel { display: inline-flex; align-items: center; gap: 9px; min-height: 48px; font-weight: 800; font-size: 1.12rem; text-decoration: none; }
 .hero-tel .i { color: var(--accent); }
 .hero-tel:hover span:last-child { text-decoration: underline; text-underline-offset: 3px; }
-.plan { list-style: none; margin: 6px 0 0; padding: 18px 0 0; justify-self: stretch; display: flex; flex-wrap: wrap; gap: 10px 26px; border-top: 1px dashed var(--rule-2); animation: rise .7s var(--ease) 1s both; }
+.plan { list-style: none; margin: 6px 0 0; padding: 18px 0 0; justify-self: stretch; display: flex; flex-wrap: wrap; gap: 10px 26px; border-top: 1px dashed var(--rule-2); animation: rise .7s var(--ease) .35s both; }
 .plan li { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: .95rem; line-height: 1.3; }
 .plan-n { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--card); color: var(--accent); font: 400 1.05rem/1 var(--font-display); }
-.hero-photo { position: relative; isolation: isolate; padding-left: 34px; animation: float .9s var(--ease) .25s both; }
+.hero-photo { position: relative; isolation: isolate; padding-left: 34px; animation: float .9s var(--ease) both; }
 /* The confetti dots scatter around the photo only, so none lands on the headline. */
 .hero.confetti .hero-photo::before { content: ""; position: absolute; inset: -48px -48px -48px -14px; z-index: -1; background-position: -20px -14px; pointer-events: none; }
 .hero-photo .ph { aspect-ratio: 6 / 7; border-radius: 30px; box-shadow: var(--shadow-card); }
 /* Pinned to the frame: in the .ph grid the photo would otherwise keep its own height and the crop would ignore
    object-position. */
 .hero-photo .ph img { position: absolute; inset: 0; object-position: 50% 30%; }
-.host { position: absolute; left: 0; bottom: 36px; z-index: 1; display: flex; align-items: center; gap: 12px; padding: 8px 24px 8px 8px; border-radius: 999px; background: var(--card); line-height: 1.2; box-shadow: 0 14px 30px -14px color-mix(in srgb, var(--ink) 45%, transparent); animation: rise .7s var(--ease) .9s both; }
+.host { position: absolute; left: 0; bottom: 36px; z-index: 1; display: flex; align-items: center; gap: 12px; padding: 8px 24px 8px 8px; border-radius: 999px; background: var(--card); line-height: 1.2; box-shadow: 0 14px 30px -14px color-mix(in srgb, var(--ink) 45%, transparent); animation: rise .7s var(--ease) .3s both; }
 .host .av { width: 60px; height: 60px; border-radius: 50%; overflow: hidden; flex: none; display: grid; place-items: center; background: var(--lilac-50); color: var(--lilac-ink, var(--ink)); font: 400 1.9rem/1 var(--font-display); }
 .host .av img { width: 100%; height: 100%; object-fit: cover; }
 .host b { display: block; font-family: var(--font-display); font-weight: var(--heading-weight); font-size: 1.4rem; line-height: 1.1; }

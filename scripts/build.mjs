@@ -6,7 +6,8 @@ import { createHash } from 'node:crypto';
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { drawnIcons, renderSite } from '../src/render.mjs';
+import { CARD_PATH, cardPlaceholders, parseCard, renderCard } from '../card/render.mjs';
+import { drawnIcons, garland, renderSite } from '../src/render.mjs';
 import { normalizeSettings } from '../src/settings.mjs';
 import { ICON_SIZES, iconPng } from './icon-png.mjs';
 import { findRenditions } from './images.mjs';
@@ -53,6 +54,18 @@ export function inlineAssets(html, { css, start }, name = 'page') {
   const quoted = (sources) => sources.replaceAll("'", '&#39;');
   const allowed = swap(swap(policy, 'style-src &#39;self&#39;', quoted(`style-src ${sha256(css)}`)), 'script-src &#39;self&#39;', quoted(`script-src 'self' ${scripts.join(' ')}`));
   return page.replace(policy, () => allowed);
+}
+
+/** The birthday card behind the QR code (card/): a page of its own that nothing on the site links to. */
+async function buildCard(siteName, log) {
+  const read = (file) => readFile(path.join(root, file), 'utf8');
+  const [text, css, js] = await Promise.all(['content/birthday-card.txt', 'card/card.css', 'card/card.js'].map(read));
+  const card = parseCard(text);
+  const html = renderCard(card, { css: minifyCss(css), js: minifyJs(js, 'card.js'), siteName, pennants: garland() });
+  await mkdir(path.join(dist, CARD_PATH), { recursive: true });
+  await writeFile(path.join(dist, CARD_PATH, 'index.html'), html);
+  const open = cardPlaceholders(card);
+  if (open.length) log(`Birthday card: still to fill in in content/birthday-card.txt: ${open.join(', ')}`);
 }
 
 export async function build({ log = console.log } = {}) {
@@ -122,6 +135,8 @@ export async function build({ log = console.log } = {}) {
     if (/="(undefined|NaN|null)"|>(undefined|NaN|null)<|\[object Object\]/.test(contents)) throw new Error(`${file} contains "undefined", "NaN", "null" or "[object Object]"`);
     if (/\sstyle="/.test(contents)) throw new Error(`${file} has an inline style, which the Content Security Policy blocks`);
   }
+
+  await buildCard(settings.site.name, log);
 
   const pages = Object.keys(files).filter((f) => f.endsWith('.html')).length;
   log(`Built ${pages} pages (${Object.keys(files).length} files) into dist/ in ${Date.now() - started} ms (version ${version}).`);

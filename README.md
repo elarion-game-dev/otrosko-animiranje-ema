@@ -56,6 +56,16 @@ Kremni pasovi imajo valovite robove; vsak pas nariše svoje robove, zato lahko r
 
 Izvirni osnutek je v mapi `designs/` (ni v repozitoriju).
 
+## Rojstnodnevna voščilnica
+
+`/za-emo/` je animirana voščilnica, ki jo odpre QR-koda na darilu: ovojnica, svečke, sporočilo in škatla s spletno
+stranjo. Stran nanjo nikjer ne kaže, iskalniki je ne smejo uvrstiti, repozitorij pa je javen, zato vanjo ne pišite
+ničesar zaupnega.
+
+- **Besedilo** je v `content/birthday-card.txt` (navodila so na vrhu datoteke). Gradnja opozori na prazna mesta v [oklepajih].
+- **Naslova ne spreminjajte** (`CARD_PATH` v `card/render.mjs`): natisnjen je na darilu.
+- Oblika je v `card/card.css`, animacije v `card/card.js`.
+
 ## Hitrost
 
 - **Slogi so v sami strani.** Gradnja (`scripts/build.mjs`) združi `theme.css` in `site.css`, odstrani opombe in presledke

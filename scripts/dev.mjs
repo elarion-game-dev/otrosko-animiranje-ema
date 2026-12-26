@@ -186,7 +186,7 @@ await rebuild();
 server.listen(port, '127.0.0.1', () => console.log(`Serving http://127.0.0.1:${port}${base}/  (admin: http://127.0.0.1:${port}${base}/admin/)`));
 
 let timer;
-for (const dir of ['src', 'public', 'content', 'scripts']) {
+for (const dir of ['src', 'public', 'content', 'scripts', 'card']) {
   watch(path.join(root, dir), { recursive: true }, () => {
     clearTimeout(timer);
     timer = setTimeout(rebuild, 150);

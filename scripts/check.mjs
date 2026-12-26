@@ -7,6 +7,7 @@ import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { decryptToken, encryptToken, MIN_PASSWORD, passwordProblem, suggestPassword, WORDS } from '../public/admin/access.js';
+import { CARD_PATH, cardPlaceholders, parseCard, renderCard } from '../card/render.mjs';
 import { markdown } from '../src/markdown.mjs';
 import { resolveProvider } from '../src/providers.mjs';
 import { renderPage, renderSite, typo } from '../src/render.mjs';
@@ -1072,6 +1073,32 @@ await test('Styles and start script are in the page, and the Content Security Po
   const home = site(DEFAULT_SETTINGS)['index.html'];
   assert.throws(() => inlineAssets(home, { css: 'a{}</style><script>', start }), 'styles can not break out of their element');
   assert.throws(() => inlineAssets(home, { css, start: "'</script><img>'" }), 'the script can not break out of its element');
+});
+
+await test('The birthday card shows its texts, runs only its own code, and stays where the QR code points', async () => {
+  const read = (file) => readFile(new URL(`../${file}`, import.meta.url), 'utf8');
+  const [text, css, js] = await Promise.all(['content/birthday-card.txt', 'card/card.css', 'card/card.js'].map(read));
+  const make = (source) => renderCard(parseCard(source), { css: minifyCss(css), js: minifyJs(js, 'card.js'), siteName: XSS });
+
+  assert.equal(CARD_PATH, 'za-emo', 'this address is printed on the gift');
+  // Whatever is in the file, it must build: a text can not be allowed to hold up the rest of the site.
+  assert.ok(make(text).includes('<h1>'));
+
+  // Edited by hand, on any system: line ends, a missing line, no dashed line, an empty file.
+  assert.deepEqual(parseCard('\uFEFF# note\r\nFront: A: *B*\r\n---\r\n\r\nOne\r\ntwo\r\n\r\nP.S.: three\r\n'), { ...parseCard(''), front: 'A: *B*', message: ['One\ntwo', 'P.S.: three'] });
+  assert.deepEqual(parseCard('Front: A\n\nHello\n\nFront: B').message, ['Hello', 'Front: B']);
+  assert.deepEqual(cardPlaceholders(parseCard('Signature: [ime]\n---\nHi [a] b')), ['[ime]', '[a]']);
+  assert.ok(make('').includes('<h1>'));
+
+  const html = make(`Envelope: ${XSS}\nFront: ${XSS}\nSignature: ${XSS}\nGift: ${XSS}\nButton: ${XSS}\n---\n${XSS}`);
+  assert.equal(html.match(/<script/g).length, 2);
+  assert.ok(!/<img|onload=|<svg on/.test(html.replace(/&lt;[^]*?&gt;/g, '')));
+  assert.ok(!/\sstyle="/.test(html), 'inline styles are blocked');
+  assert.ok(html.includes('content="noindex, nofollow"'));
+  const csp = decode(html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1]);
+  for (const [, code] of html.matchAll(/<(?:script|style)>([^]*?)<\/(?:script|style)>/g)) assert.ok(csp.includes(`'sha256-${createHash('sha256').update(code).digest('base64')}'`), 'the policy allows it');
+  assert.ok(!csp.includes('unsafe'));
+  for (const [file, page] of Object.entries(site(DEFAULT_SETTINGS))) assert.ok(!page.includes(CARD_PATH), `${file} gives the card away`);
 });
 
 console.log(process.exitCode ? 'Some checks failed.' : `All ${passed} checks passed.`);

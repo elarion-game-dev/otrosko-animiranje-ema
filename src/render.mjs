@@ -543,7 +543,7 @@ function boilFilter() {
   return `<svg class="fx-defs" aria-hidden="true" focusable="false">${[3, 17, 41].map(filter).join('')}</svg>`;
 }
 
-function garland() {
+export function garland() {
   const flags = PENNANTS.map((d, i) => `<g class="pennant f-${TONES[i % 5]} o${i <= 12 ? 13 - i : i - 13}"><path d="${d}"/></g>`).join('');
   return `<svg class="garland" viewBox="0 0 1440 124" preserveAspectRatio="xMidYMin slice" aria-hidden="true" focusable="false"><path class="string" d="M0,14 Q720,120 1440,14"/>${flags}</svg>`;
 }

@@ -1,0 +1,17 @@
+# The birthday card behind the QR code (/za-emo/). Change any text below, save, and publish.
+# Lines that start with # are notes and are never shown. A *word between stars* is in slanted letters.
+# Everything under the dashed line is the message: an empty line starts a new paragraph, and it can be any length.
+
+Envelope: Za Emo
+Front: Vse najboljše, *Ema!*
+Signature: Jan in Laura
+Gift: Tvoja spletna stran
+Button: Odpri darilo
+
+-----------------------------------------------------------
+
+Ema, vse najboljše!
+
+Čim bolj uživaj v življenju! Delaj dobre spomine, žuriraj, ustvarjaj in ostani tk fajna, kot si. Naredil sm ti nekaj, kar mislim, da boš zelo potrebovala v prihodnosti. Verjamem, da boš uspela v svoji zgodbi 💕 Rada te imava!
+
+Objem,

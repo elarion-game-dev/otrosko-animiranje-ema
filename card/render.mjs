@@ -136,12 +136,14 @@ ${message}
 ${card.signature ? `<p class="signature">${rich(card.signature)}</p>` : ''}
 </div>
 <section class="gift">
+<a class="gift-link" href="../" tabindex="-1">
 <div class="gift-art" aria-hidden="true">
 <div class="mini"><i></i><svg viewBox="0 0 200 26">${bunting(0, 200, 2, 6, 11, 13)}</svg><b>${esc(siteName)}</b><s></s><u></u></div>
 <svg class="box" viewBox="0 0 170 92"><rect class="box-body" x="6" y="0" width="158" height="90" rx="7"/><path class="box-shade" d="M6,0h158v13h-158z"/><rect class="ribbon" x="73" y="0" width="24" height="90"/></svg>
 <svg class="lid" viewBox="0 0 186 70"><path class="bow" d="M93,34C70,2 34,-2 38,18C41,33 72,35 93,34ZM93,34C116,2 152,-2 148,18C145,33 114,35 93,34Z"/><rect class="lid-top" x="2" y="34" width="182" height="32" rx="7"/><rect class="ribbon" x="80" y="34" width="26" height="32"/><circle class="knot" cx="93" cy="33" r="9"/></svg>
 </div>
 <h2>${rich(card.gift)}</h2>
+</a>
 <a class="btn" href="../">${rich(card.button)}</a>
 </section>
 <button class="again" type="button">Poglej še enkrat</button>

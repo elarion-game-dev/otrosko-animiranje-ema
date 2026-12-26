@@ -249,5 +249,11 @@
     else if (root.dataset.state === 'cover') blowOut();
   };
   $('main').addEventListener('click', next);
+  // The gift itself leads to the site too, like its button. Tapped while still closed, it comes into view and opens first.
+  $('.gift-link').addEventListener('click', (event) => {
+    if (gift.classList.contains('is-open')) return;
+    event.preventDefault();
+    gift.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+  });
   $('.again').addEventListener('click', () => location.reload());
 })();

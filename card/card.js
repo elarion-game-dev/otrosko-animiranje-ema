@@ -99,9 +99,7 @@
     setState('open');
     scrollTo(0, 0);
     const after = card.getBoundingClientRect();
-    if (reduce) {
-      gift.classList.add('is-open');
-    } else {
+    if (!reduce) {
       confetti(before.left + before.width / 2, before.top + before.height * 0.5, 150);
       balloons();
       cover.style.display = 'grid';
@@ -131,7 +129,7 @@
     const message = $('.message');
     message.tabIndex = -1;
     message.focus({ preventScroll: true });
-    watchGift(reduce ? 0 : Math.min(words.length * 60, 5000) * 0.8);
+    watchGift();
   }
 
   /** Every word of the message in a span of its own. */
@@ -154,20 +152,17 @@
     return words;
   }
 
-  /** The box opens once it is in view and the message is (nearly) written. */
-  function watchGift(delay) {
-    if (reduce) return;
-    setTimeout(() => {
-      const seen = new IntersectionObserver(
-        (entries) => {
-          if (!entries.some((entry) => entry.isIntersecting)) return;
-          seen.disconnect();
-          openGift();
-        },
-        { threshold: 0.75 }
-      );
-      seen.observe($('.gift-art'));
-    }, delay);
+  /** The box stays closed while she reads. It opens once she has scrolled down to it: all of it in view, clear of the bottom edge. */
+  function watchGift() {
+    const seen = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        seen.disconnect();
+        openGift();
+      },
+      { threshold: 0.95, rootMargin: `0px 0px ${-Math.round(Math.min(120, innerHeight * 0.2))}px 0px` }
+    );
+    seen.observe($('.gift-art'));
   }
 
   async function openGift() {
@@ -180,6 +175,7 @@
     const to = [getComputedStyle(lid).transform, getComputedStyle(mini).transform];
     play(lid, [{ transform: from[0] }, { transform: 'translate(40px, -120px) rotate(-30deg)', offset: 0.45, easing: 'ease-in' }, { transform: to[0] }], { duration: 900, easing: 'ease-out' });
     play(mini, [{ transform: from[1] }, { transform: 'translateY(-12px) scale(1.04)', offset: 0.75 }, { transform: to[1] }], { duration: 900, delay: 120, easing: 'ease-out' });
+    if (reduce) return;
     const r = box.getBoundingClientRect();
     confetti(r.left + r.width / 2, r.top + r.height * 0.6, 60);
   }

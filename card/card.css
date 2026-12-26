@@ -11,13 +11,14 @@
   --ease: cubic-bezier(.2, .7, .2, 1);
   /* Everything is measured from the card's width; the card is 5 : 7 and the envelope a little wider than the card is tall
      when it lies on its side (scale .744, see card.js). */
-  --w: max(236px, min(83vw, 410px, (100vh - 220px) * .714));
+  --screen: 100vh;
+  --w: max(236px, min(83vw, 410px, (var(--screen) - 220px) * .714));
   --h: calc(var(--w) * 1.4);
   --wide: min(83vw, 410px); /* the open card: on a short screen wider than the closed one, for the text */
   --ew: calc(var(--w) * 1.12);
   --eh: calc(var(--w) * .784);
 }
-@supports (height: 1svh) { :root { --w: max(236px, min(83vw, 410px, (100svh - 220px) * .714)); } }
+@supports (height: 1svh) { :root { --screen: 100svh; } }
 
 *, *::before, *::after { box-sizing: border-box; }
 html { background: var(--cream); -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
@@ -92,6 +93,9 @@ main { position: relative; min-height: 100vh; min-height: 100svh; display: grid;
 .js:not([data-state="open"], [data-state="blowing"]) .inside { visibility: hidden; }
 
 .message { position: relative; font: 700 1.62rem/1.24 var(--font-hand); overflow-wrap: anywhere; display: grid; grid-template-columns: minmax(0, 1fr); gap: .62em; }
+/* Reading comes first: however short the message and tall the screen, only the bow of the gift peeks in below it, and the
+   box waits for her to scroll (watchGift in card.js). */
+.js[data-state="open"] .message { min-height: calc(var(--screen) - 298px); align-content: start; }
 .message p { text-wrap: pretty; }
 .message em { color: #b4553f; }
 .message .hello { font-size: 2.2rem; line-height: 1.05; color: var(--accent); }

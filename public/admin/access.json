@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "kdf": "PBKDF2-SHA256",
+  "iterations": 600000,
+  "salt": "Uab71e473FZ3aqfCwob1mQ==",
+  "iv": "fIv738wBxnkDxn7Q",
+  "data": "EQ4F9d0pDcTUip7d4Cb8LlSuQAHHPxtkZ2avJaVevrC+fEznStXyILSjExwPLYl4ebP0ZGE+wMKZGg4GOfH0fR3yPjqg59Br8AovlCxGDFhA9GN9sj9JZ3U475kdC86HRQg70vSe1V2ne5Vj+w==",
+  "label": "Ema",
+  "created": "2026-12-26"
+}
